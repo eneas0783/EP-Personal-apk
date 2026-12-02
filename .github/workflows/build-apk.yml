@@ -197,18 +197,21 @@ jobs:
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
           echo "release_title=${RELEASE_TITLE}" >> "$GITHUB_OUTPUT"
 
+          RELEASE_NOTES="$(printf '%s\n' \
+            "This is an automatically generated debug APK." \
+            "" \
+            "- Built by GitHub Actions" \
+            "- GitHub Actions run number: ${GITHUB_RUN_NUMBER}" \
+            "- GitHub Actions run attempt: ${GITHUB_RUN_ATTEMPT}" \
+            "- Source commit SHA: ${GITHUB_SHA}" \
+            "- Intended for testing only (not a Play Store production release)" \
+            "- Signed only with a temporary debug keystore")"
+
           gh release create "$RELEASE_TAG" "$ASSET_PATH" \
             --target "$GITHUB_SHA" \
             --title "$RELEASE_TITLE" \
             --latest \
-            --notes "This is an automatically generated debug APK.
-
-- Built by GitHub Actions
-- Run number: ${GITHUB_RUN_NUMBER}
-- Run attempt: ${GITHUB_RUN_ATTEMPT}
-- Source commit SHA: ${GITHUB_SHA}
-- Intended for testing only (not a Play Store production release)
-- Signed only with a temporary debug keystore"
+            --notes "$RELEASE_NOTES"
 
       - name: Report APK download result
         if: always()
