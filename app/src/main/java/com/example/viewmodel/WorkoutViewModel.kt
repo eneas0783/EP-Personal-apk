@@ -38,23 +38,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
-import com.example.data.remote.AppRole
-import com.example.data.remote.CloudExerciseLog
-import com.example.data.remote.CloudSetLog
-import com.example.data.remote.CloudWorkoutLog
-import com.example.data.remote.PrescribedRoutine
-import com.example.data.remote.TrainerFirestoreRepository
-import com.example.data.remote.UiState
-import com.example.data.remote.UserCloudProfile
 import com.example.util.NotificationHelper
-import kotlinx.coroutines.flow.flowOf
 
 class WorkoutViewModel(
-    private val repository: WorkoutRepository,
-    private val trainerRepository: TrainerFirestoreRepository? = null,
-    val currentUserId: String = "",
-    val currentUserEmail: String = "",
-    val currentUserDisplayName: String = ""
+    private val repository: WorkoutRepository
 ) : ViewModel() {
 
     // --- Routines & Exercises ---
@@ -122,57 +109,6 @@ class WorkoutViewModel(
     private var appContext: Context? = null
     private var restTimerExerciseLocalId: String? = null
 
-    // --- Cloud Single-Admin & Student States ---
-    val isAdmin: Boolean = AppRole.isAdminEmail(currentUserEmail)
-
-    val cloudUserProfile: StateFlow<UiState<UserCloudProfile?>> =
-        (trainerRepository?.observeUserProfile(currentUserId) ?: flowOf(UiState.Success(null)))
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
-
-    val allRegisteredStudents: StateFlow<UiState<List<UserCloudProfile>>> =
-        (if (isAdmin) trainerRepository?.observeAllStudents() else null ?: flowOf(UiState.Success(emptyList())))
-            ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), if (isAdmin) UiState.Loading else UiState.Success(emptyList()))
-            ?: MutableStateFlow(UiState.Success(emptyList()))
-
-    val prescribedRoutinesForAdmin: StateFlow<UiState<List<PrescribedRoutine>>> =
-        (if (isAdmin) trainerRepository?.observeAllPrescribedRoutinesForAdmin() else null)
-            ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), if (isAdmin) UiState.Loading else UiState.Success(emptyList()))
-            ?: MutableStateFlow(UiState.Success(emptyList()))
-
-    val prescribedRoutinesForStudent: StateFlow<UiState<List<PrescribedRoutine>>> =
-        (trainerRepository?.observePrescribedRoutinesForStudent(currentUserId) ?: flowOf(UiState.Success(emptyList())))
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
-
-    val cloudLogsForAdmin: StateFlow<UiState<List<CloudWorkoutLog>>> =
-        (if (isAdmin) trainerRepository?.observeAllCloudLogsForAdmin() else null)
-            ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), if (isAdmin) UiState.Loading else UiState.Success(emptyList()))
-            ?: MutableStateFlow(UiState.Success(emptyList()))
-
-    val cloudLogsForStudent: StateFlow<UiState<List<CloudWorkoutLog>>> =
-        (trainerRepository?.observeCloudLogsForStudent(currentUserId) ?: flowOf(UiState.Success(emptyList())))
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Success(emptyList()))
-
-    private val _cloudActionMessage = MutableStateFlow<String?>(null)
-    val cloudActionMessage: StateFlow<String?> = _cloudActionMessage.asStateFlow()
-
-    private val _cloudOperationBusy = MutableStateFlow(false)
-    val cloudOperationBusy: StateFlow<Boolean> = _cloudOperationBusy.asStateFlow()
-
-    fun clearCloudActionMessage() {
-        _cloudActionMessage.value = null
-    }
-
-    fun refreshStudentPrescribedRoutines() {
-        val repo = trainerRepository ?: return
-        if (currentUserId.isBlank()) return
-        viewModelScope.launch {
-            repo.fetchPrescribedRoutinesForStudentOnce(currentUserId)
-                .onFailure { err ->
-                    _cloudActionMessage.value = err.message
-                }
-        }
-    }
-
     init {
         // Sincroniza estado contínuo do serviço de timer em segundo plano com a UI
         viewModelScope.launch {
@@ -218,24 +154,6 @@ class WorkoutViewModel(
             }
         }
         checkPendingWorkoutRecovery()
-        if (trainerRepository != null && currentUserId.isNotBlank()) {
-            viewModelScope.launch {
-                val enforcedRole = AppRole.resolveRoleForEmail(currentUserEmail)
-                val localProfile = repository.getUserProfile()
-                if (localProfile != null && localProfile.role != enforcedRole) {
-                    repository.updateUserProfile(
-                        localProfile.copy(role = enforcedRole, updatedAtMillis = System.currentTimeMillis())
-                    )
-                }
-                trainerRepository.ensureUserRegistered(
-                    uid = currentUserId,
-                    displayName = localProfile?.name?.ifBlank { currentUserDisplayName } ?: currentUserDisplayName,
-                    email = currentUserEmail
-                ).onFailure { err ->
-                    _cloudActionMessage.value = err.message
-                }
-            }
-        }
     }
 
     // --- Post Workout & Social Share ---
@@ -314,14 +232,9 @@ class WorkoutViewModel(
         }.sumOf { (it.weightKg * it.reps).toDouble() }.toFloat()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0f)
 
-    // --- User Profile & Weight Management (Versão 1.02 - Itens 2, 5 e 9 + Role v1.04) ---
+    // --- User Profile & Weight Management (Local SQLite / Room) ---
     val userProfile: StateFlow<com.example.data.entity.ProfileEntity?> = repository.userProfileFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    val effectiveRole: StateFlow<String> = cloudUserProfile.map { cloudState ->
-        val cloudRole = (cloudState as? UiState.Success)?.data?.role
-        if (isAdmin && (cloudRole == null || cloudRole == AppRole.ADMIN)) AppRole.ADMIN else AppRole.STUDENT
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppRole.resolveRoleForEmail(currentUserEmail))
 
     val weightHistory: StateFlow<List<com.example.data.entity.WeightHistoryEntity>> = repository.allWeightHistory
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -447,7 +360,6 @@ class WorkoutViewModel(
         photoUri: String?,
         onComplete: () -> Unit
     ) {
-        val enforcedRole = AppRole.resolveRoleForEmail(currentUserEmail)
         viewModelScope.launch {
             val profile = com.example.data.entity.ProfileEntity(
                 id = 1,
@@ -456,18 +368,10 @@ class WorkoutViewModel(
                 birthDateMillis = birthDateMillis,
                 currentWeightKg = initialWeightKg,
                 initialWeightKg = initialWeightKg,
-                role = enforcedRole,
                 updatedAtMillis = System.currentTimeMillis()
             )
             repository.saveUserProfile(profile)
             repository.recordWeightEntry(initialWeightKg, "Peso Inicial de Cadastro")
-            if (trainerRepository != null && currentUserId.isNotBlank()) {
-                trainerRepository.updateCloudDisplayName(
-                    uid = currentUserId,
-                    displayName = name.trim(),
-                    email = currentUserEmail
-                )
-            }
             onComplete()
         }
     }
@@ -478,7 +382,6 @@ class WorkoutViewModel(
         weightKg: Float,
         onComplete: () -> Unit
     ) {
-        val enforcedRole = AppRole.resolveRoleForEmail(currentUserEmail)
         viewModelScope.launch {
             val current = repository.getUserProfile()
             if (current != null) {
@@ -487,91 +390,14 @@ class WorkoutViewModel(
                     name = name.trim(),
                     photoUri = photoUri ?: current.photoUri,
                     currentWeightKg = weightKg,
-                    role = enforcedRole,
                     updatedAtMillis = System.currentTimeMillis()
                 )
                 repository.updateUserProfile(updated)
                 if (weightChanged) {
                     repository.recordWeightEntry(weightKg, "Atualização de Peso")
                 }
-                if (trainerRepository != null && currentUserId.isNotBlank()) {
-                    trainerRepository.updateCloudDisplayName(
-                        uid = currentUserId,
-                        displayName = name.trim(),
-                        email = currentUserEmail
-                    )
-                }
             }
             onComplete()
-        }
-    }
-
-    fun savePrescribedRoutine(routine: PrescribedRoutine, onSuccess: () -> Unit = {}) {
-        if (!isAdmin) {
-            _cloudActionMessage.value = "Apenas o Administrador pode gerenciar fichas prescritas."
-            return
-        }
-        val repo = trainerRepository ?: return
-        viewModelScope.launch {
-            _cloudOperationBusy.value = true
-            val result = repo.savePrescribedRoutine(routine)
-            _cloudOperationBusy.value = false
-            result.onSuccess {
-                _cloudActionMessage.value = "Ficha atribuída para ${routine.studentName}!"
-                onSuccess()
-            }.onFailure {
-                _cloudActionMessage.value = it.message ?: "Erro ao enviar ficha."
-            }
-        }
-    }
-
-    fun assignPrescribedRoutineToStudent(
-        sourceRoutine: PrescribedRoutine,
-        targetStudent: UserCloudProfile,
-        onSuccess: () -> Unit = {}
-    ) {
-        if (!isAdmin) {
-            _cloudActionMessage.value = "Apenas o Administrador pode atribuir fichas."
-            return
-        }
-        val repo = trainerRepository ?: return
-        val adminName = userProfile.value?.name?.ifBlank { currentUserDisplayName }
-            ?: currentUserDisplayName.ifBlank { "Personal Trainer" }
-        viewModelScope.launch {
-            _cloudOperationBusy.value = true
-            val cloned = sourceRoutine.copy(
-                id = "",
-                trainerId = currentUserId,
-                trainerName = adminName,
-                studentId = targetStudent.uid,
-                studentName = targetStudent.displayName.ifBlank { targetStudent.email.substringBefore("@") }
-            )
-            val result = repo.savePrescribedRoutine(cloned)
-            _cloudOperationBusy.value = false
-            result.onSuccess {
-                _cloudActionMessage.value = "Ficha atribuída para ${cloned.studentName}!"
-                onSuccess()
-            }.onFailure {
-                _cloudActionMessage.value = it.message ?: "Erro ao atribuir ficha."
-            }
-        }
-    }
-
-    fun deletePrescribedRoutine(routineId: String) {
-        if (!isAdmin) {
-            _cloudActionMessage.value = "Apenas o Administrador pode excluir fichas prescritas."
-            return
-        }
-        val repo = trainerRepository ?: return
-        viewModelScope.launch {
-            _cloudOperationBusy.value = true
-            val result = repo.deletePrescribedRoutine(routineId)
-            _cloudOperationBusy.value = false
-            result.onSuccess {
-                _cloudActionMessage.value = "Ficha prescrita removida."
-            }.onFailure {
-                _cloudActionMessage.value = it.message ?: "Erro ao remover ficha."
-            }
         }
     }
 
@@ -708,15 +534,6 @@ class WorkoutViewModel(
     fun startWorkoutFromRoutine(routineId: Long) {
         viewModelScope.launch {
             val workout = repository.loadRoutineForWorkout(routineId)
-            _activeWorkout.value = workout
-            startWorkoutTicker(workout.startTimeMillis)
-            autoSaveActiveWorkout(workout)
-        }
-    }
-
-    fun startWorkoutFromPrescribedRoutine(prescribed: PrescribedRoutine) {
-        viewModelScope.launch {
-            val workout = repository.buildActiveWorkoutFromPrescribedRoutine(prescribed)
             _activeWorkout.value = workout
             startWorkoutTicker(workout.startTimeMillis)
             autoSaveActiveWorkout(workout)
@@ -1220,59 +1037,10 @@ class WorkoutViewModel(
         cancelRestTimerAndClearNotifications()
 
         viewModelScope.launch {
-            val endTime = System.currentTimeMillis()
             val summary = repository.completeWorkout(current)
             _lastSummary.value = summary
             _activeWorkout.value = null
             autoSaveActiveWorkout(null)
-
-            // Sincroniza execução do treino na nuvem automaticamente para consulta do Administrador
-            if (trainerRepository != null && currentUserId.isNotBlank()) {
-                val studentName = userProfile.value?.name?.ifBlank { currentUserDisplayName }
-                    ?: currentUserDisplayName.ifBlank { currentUserEmail.substringBefore("@").ifBlank { "Aluno EP" } }
-                val cloudExercises = current.exercises.mapNotNull { ex ->
-                    val doneSets = ex.sets.filter { it.isCompleted }
-                    if (doneSets.isEmpty()) null else CloudExerciseLog(
-                        exerciseName = ex.name,
-                        muscleGroup = ex.muscleGroup.name,
-                        exerciseType = ex.exerciseType.name,
-                        notes = ex.notes,
-                        sets = doneSets.map { s ->
-                            CloudSetLog(
-                                setNumber = s.setNumber,
-                                setType = s.type.name,
-                                weightKg = if (ex.exerciseType == ExerciseType.WEIGHT_REPS) s.weightKg else 0f,
-                                reps = if (ex.exerciseType == ExerciseType.TIME_BASED) s.timeSeconds else s.reps,
-                                timeSeconds = s.timeSeconds,
-                                rpe = s.rpe,
-                                completed = true
-                            )
-                        }
-                    )
-                }
-                if (cloudExercises.isNotEmpty()) {
-                    trainerRepository.uploadWorkoutLog(
-                        CloudWorkoutLog(
-                            studentId = currentUserId,
-                            studentName = studentName,
-                            trainerId = "",
-                            routineName = current.routineName,
-                            prescribedRoutineId = current.prescribedRoutineId.orEmpty(),
-                            startTimeMillis = current.startTimeMillis,
-                            endTimeMillis = endTime,
-                            durationSeconds = summary.durationSeconds,
-                            totalVolumeKg = summary.totalVolumeKg,
-                            totalCompletedSets = summary.totalCompletedSets,
-                            totalExercises = summary.totalExercises,
-                            averageRpe = summary.averageRpe,
-                            exercises = cloudExercises
-                        )
-                    ).onFailure { err ->
-                        _cloudActionMessage.value = err.message
-                    }
-                }
-            }
-
             onFinished(summary)
         }
     }

@@ -110,7 +110,6 @@ data class ActiveExercise(
 
 data class ActiveWorkout(
     val routineId: Long? = null,
-    val prescribedRoutineId: String? = null,
     val routineName: String = "Treino Personalizado",
     val startTimeMillis: Long = System.currentTimeMillis(),
     val exercises: List<ActiveExercise> = emptyList(),

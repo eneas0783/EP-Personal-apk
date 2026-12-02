@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material3.Button
@@ -94,8 +91,7 @@ fun OnboardingProfileScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var userName by remember { mutableStateOf(viewModel.currentUserDisplayName) }
-    val isAdmin = viewModel.isAdmin
+    var userName by remember { mutableStateOf("") }
     var weightText by remember { mutableStateOf("") }
     var birthDateMillis by remember { mutableLongStateOf(System.currentTimeMillis() - (25L * 365 * 24 * 3600 * 1000)) } // ~25 anos padrão
     var savedPhotoPath by remember { mutableStateOf<String?>(null) }
@@ -316,54 +312,6 @@ fun OnboardingProfileScreen(
                 ),
                 shape = RoundedCornerShape(12.dp)
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Indicador automático do perfil de acesso (Admin Único vs Aluno Padrão)
-            androidx.compose.material3.Surface(
-                color = if (isAdmin) GoldPrimary.copy(alpha = 0.14f) else DarkSurface,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        width = 1.dp,
-                        color = if (isAdmin) GoldPrimary else DarkSurfaceVariant,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (isAdmin) Icons.Default.Group else Icons.Default.FitnessCenter,
-                        contentDescription = null,
-                        tint = if (isAdmin) GoldPrimary else GoldLight,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = if (isAdmin) "ADMINISTRADOR ÚNICO • PERSONAL" else "CONTA DE ALUNO (PADRÃO)",
-                            color = if (isAdmin) GoldPrimary else GoldLight,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.6.sp
-                        )
-                        Text(
-                            text = if (isAdmin) {
-                                "Acesso exclusivo ao painel global de alunos, fichas e histórico."
-                            } else {
-                                "Recebe fichas prescritas pelo Personal e sincroniza execuções automaticamente."
-                            },
-                            color = TextSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
 
             if (errorMessage != null) {
                 Spacer(modifier = Modifier.height(10.dp))

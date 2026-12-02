@@ -114,7 +114,6 @@ data class ProfileEntity(
     val currentWeightKg: Float,
     val initialWeightKg: Float,
     val weeklyGoalsJson: String = "{}", // Metas semanais por grupo muscular (Item 17)
-    val role: String = "STUDENT", // "STUDENT" ou "TRAINER" (v1.04)
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
 

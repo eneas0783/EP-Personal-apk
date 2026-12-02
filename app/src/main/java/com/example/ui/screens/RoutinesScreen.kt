@@ -27,13 +27,10 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.runtime.LaunchedEffect
-import com.example.data.remote.PrescribedRoutine
-import com.example.data.remote.UiState
 import com.example.ui.components.DatabaseBackupDialog
 import com.example.ui.components.ExercisePickerDialog
 import com.example.ui.components.VolumeProgressionDashboardCard
@@ -97,7 +94,6 @@ fun RoutinesScreen(
     viewModel: WorkoutViewModel,
     onStartWorkout: (Long?) -> Unit,
     onResumeActiveWorkout: () -> Unit,
-    onStartPrescribedWorkout: (PrescribedRoutine) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val routines by viewModel.allRoutines.collectAsState()
@@ -105,17 +101,11 @@ fun RoutinesScreen(
     val isWorkoutActive by viewModel.isWorkoutActive.collectAsState()
     val activeWorkout by viewModel.activeWorkout.collectAsState()
     val weeklyProgression by viewModel.weeklyVolumeProgression.collectAsState()
-    val prescribedState by viewModel.prescribedRoutinesForStudent.collectAsState()
-    val prescribedRoutines = (prescribedState as? UiState.Success)?.data.orEmpty()
 
     var showCreateRoutineDialog by remember { mutableStateOf(false) }
     var routineToEdit by remember { mutableStateOf<RoutineEntity?>(null) }
     var routineToDelete by remember { mutableStateOf<RoutineEntity?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(viewModel.currentUserId) {
-        viewModel.refreshStudentPrescribedRoutines()
-    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -260,88 +250,6 @@ fun RoutinesScreen(
                 )
             }
 
-            // Prescribed Routines from Administrator / Personal Trainer
-            when (val pState = prescribedState) {
-                is UiState.Loading -> {
-                    item(key = "prescribed_loading") {
-                        Surface(
-                            color = DarkSurface,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, GoldPrimary.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                androidx.compose.material3.CircularProgressIndicator(
-                                    color = GoldPrimary,
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Text(
-                                    text = "Sincronizando fichas enviadas pelo Personal...",
-                                    color = TextSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-                }
-                is UiState.Error -> {
-                    item(key = "prescribed_error") {
-                        Surface(
-                            color = DarkSurface,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = pState.message,
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(onClick = { viewModel.refreshStudentPrescribedRoutines() }) {
-                                    Text("Atualizar", color = GoldPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-                is UiState.Success -> {
-                    if (prescribedRoutines.isNotEmpty()) {
-                        item(key = "prescribed_header") {
-                            Text(
-                                text = "TREINOS PRESCRITOS PELO PERSONAL (${prescribedRoutines.size})",
-                                color = GoldPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            )
-                        }
-                        items(prescribedRoutines, key = { "prescribed_${it.id}" }) { prescribed ->
-                            PrescribedStudentRoutineCard(
-                                prescribed = prescribed,
-                                onStart = { onStartPrescribedWorkout(prescribed) }
-                            )
-                        }
-                    }
-                }
-            }
-
             item(key = "routines_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -448,109 +356,6 @@ fun RoutinesScreen(
             viewModel = viewModel,
             onDismiss = { showBackupDialog = false }
         )
-    }
-}
-
-@Composable
-private fun PrescribedStudentRoutineCard(
-    prescribed: PrescribedRoutine,
-    onStart: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .border(1.4.dp, GoldPrimary.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-            .testTag("prescribed_routine_card_${prescribed.id}"),
-        colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Group,
-                    contentDescription = null,
-                    tint = GoldPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "PRESCRITO POR ${prescribed.trainerName.uppercase()}",
-                    color = GoldPrimary,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = prescribed.name,
-                color = GoldLight,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            if (prescribed.description.isNotBlank()) {
-                Text(
-                    text = prescribed.description,
-                    color = TextSecondary,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            prescribed.exercises.take(4).forEach { ex ->
-                val warmupTag = if (ex.warmupSets > 0) " (${ex.warmupSets} AQ)" else ""
-                Text(
-                    text = "• ${ex.exerciseName} — ${ex.targetSets}×${ex.targetReps}$warmupTag",
-                    color = TextSecondary,
-                    fontSize = 11.5.sp
-                )
-            }
-            if (prescribed.exercises.size > 4) {
-                Text(
-                    text = "+ ${prescribed.exercises.size - 4} exercício(s)",
-                    color = TextMuted,
-                    fontSize = 11.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = onStart,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .testTag("btn_start_prescribed_${prescribed.id}"),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GoldPrimary,
-                    contentColor = DarkBg
-                ),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "INICIAR TREINO PRESCRITO",
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp,
-                    fontSize = 13.sp
-                )
-            }
-        }
     }
 }
 

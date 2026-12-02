@@ -18,11 +18,6 @@ object ActiveWorkoutJsonSerializer {
         } else {
             root.put("routineId", JSONObject.NULL)
         }
-        if (workout.prescribedRoutineId != null) {
-            root.put("prescribedRoutineId", workout.prescribedRoutineId)
-        } else {
-            root.put("prescribedRoutineId", JSONObject.NULL)
-        }
         root.put("routineName", workout.routineName)
         root.put("startTimeMillis", workout.startTimeMillis)
         root.put("defaultRestBetweenSetsSeconds", workout.defaultRestBetweenSetsSeconds)
@@ -74,11 +69,6 @@ object ActiveWorkoutJsonSerializer {
         return try {
             val root = JSONObject(jsonString)
             val routineId = if (root.isNull("routineId")) null else root.getLong("routineId")
-            val prescribedRoutineId = if (!root.has("prescribedRoutineId") || root.isNull("prescribedRoutineId")) {
-                null
-            } else {
-                root.optString("prescribedRoutineId").ifBlank { null }
-            }
             val routineName = root.optString("routineName", "Treino em Andamento")
             val startTimeMillis = root.optLong("startTimeMillis", System.currentTimeMillis())
             val defaultRestSets = root.optInt("defaultRestBetweenSetsSeconds", 90)
@@ -161,7 +151,6 @@ object ActiveWorkoutJsonSerializer {
 
             ActiveWorkout(
                 routineId = routineId,
-                prescribedRoutineId = prescribedRoutineId,
                 routineName = routineName,
                 startTimeMillis = startTimeMillis,
                 exercises = exercisesList,

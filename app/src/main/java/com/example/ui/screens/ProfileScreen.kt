@@ -26,22 +26,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import android.widget.Toast
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.ShowChart
@@ -58,7 +52,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,8 +96,6 @@ import com.example.data.entity.ProfileEntity
 import com.example.data.entity.WeightHistoryEntity
 import com.example.data.entity.WorkoutSessionEntity
 import com.example.data.entity.WorkoutSetEntity
-import com.example.data.remote.AppRole
-import com.example.data.remote.UiState
 import com.example.model.MuscleGroup
 import com.example.ui.components.EPTopAppBar
 import com.example.ui.theme.DarkBg
@@ -130,7 +121,6 @@ import java.util.Locale
 @Composable
 fun ProfileScreen(
     viewModel: WorkoutViewModel,
-    onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val userProfile by viewModel.userProfile.collectAsState()
@@ -144,21 +134,9 @@ fun ProfileScreen(
     val selectedAnalyticsExercise by viewModel.selectedAnalyticsExercise.collectAsState()
     val exerciseHistorySets by viewModel.historicalSetsForSelected.collectAsState()
 
-    val context = LocalContext.current
-
-    val effectiveRole by viewModel.effectiveRole.collectAsState()
-    val cloudActionMessage by viewModel.cloudActionMessage.collectAsState()
-
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showWeeklyGoalsDialog by remember { mutableStateOf(false) }
     var dropdownExpanded by remember { mutableStateOf(false) }
-
-    LaunchedEffect(cloudActionMessage) {
-        cloudActionMessage?.let { msg ->
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-            viewModel.clearCloudActionMessage()
-        }
-    }
 
     // Filtrar apenas exercícios do tipo WEIGHT_REPS executados mais de 1 vez (excluindo WARMUP)
     val exercisesPerformedMultipleTimes = remember(allCompletedSets, allExercises) {
@@ -206,15 +184,6 @@ fun ProfileScreen(
                 ProfileHeaderCard(
                     profile = userProfile,
                     onEditClick = { showEditProfileDialog = true }
-                )
-            }
-
-            // 1b. Minha Conta Google & Nível de Acesso
-            item(key = "profile_cloud_account") {
-                AccountAndAccessModeCard(
-                    email = viewModel.currentUserEmail,
-                    effectiveRole = effectiveRole,
-                    onSignOut = onSignOut
                 )
             }
 
@@ -289,116 +258,6 @@ fun ProfileScreen(
                 showWeeklyGoalsDialog = false
             }
         )
-    }
-}
-
-@Composable
-private fun AccountAndAccessModeCard(
-    email: String,
-    effectiveRole: String,
-    onSignOut: () -> Unit
-) {
-    val isAdmin = effectiveRole == AppRole.ADMIN
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, GoldPrimary.copy(alpha = if (isAdmin) 0.7f else 0.35f), RoundedCornerShape(16.dp))
-            .testTag("card_account_access_mode"),
-        colors = CardDefaults.cardColors(containerColor = DarkSurface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isAdmin) Icons.Default.Star else Icons.Default.Group,
-                        contentDescription = null,
-                        tint = GoldPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "CONTA & PERMISSÃO DE ACESSO",
-                        color = GoldLight,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    )
-                }
-            }
-
-            if (email.isNotBlank()) {
-                Text(
-                    text = email,
-                    color = TextSecondary,
-                    fontSize = 12.sp
-                )
-            }
-
-            Surface(
-                color = if (isAdmin) GoldPrimary.copy(alpha = 0.14f) else DarkSurfaceVariant,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        width = 1.dp,
-                        color = if (isAdmin) GoldPrimary.copy(alpha = 0.65f) else DarkSurfaceVariant,
-                        shape = RoundedCornerShape(10.dp)
-                    )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = if (isAdmin) {
-                            "ADMINISTRADOR ÚNICO • PERSONAL TRAINER"
-                        } else {
-                            "ALUNO • USUÁRIO PADRÃO"
-                        },
-                        color = if (isAdmin) GoldPrimary else GoldLight,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.6.sp
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = if (isAdmin) {
-                            "Conta exclusiva com acesso ao painel global de alunos, prescrição remota de fichas e histórico de execuções."
-                        } else {
-                            "Suas fichas prescritas carregam na aba Treino e suas execuções são sincronizadas automaticamente."
-                        },
-                        color = TextSecondary,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-
-            HorizontalDivider(color = DarkSurfaceVariant)
-
-            OutlinedButton(
-                onClick = onSignOut,
-                modifier = Modifier.fillMaxWidth().testTag("btn_sign_out"),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Sair da Conta Google", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
-        }
     }
 }
 
