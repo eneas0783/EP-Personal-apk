@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,6 +70,10 @@ import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -102,25 +107,48 @@ suspend fun signOutWithCredentialClear(context: Context) {
     }
 }
 
+private fun extractApiException(throwable: Throwable?): ApiException? {
+    var current = throwable
+    var depth = 0
+    while (current != null && depth < 10) {
+        if (current is ApiException) return current
+        current = current.cause
+        depth++
+    }
+    return null
+}
+
 private fun mapAuthErrorMessage(throwable: Throwable): String {
+    val apiEx = extractApiException(throwable)
+    if (apiEx != null) {
+        val statusName = CommonStatusCodes.getStatusCodeString(apiEx.statusCode)
+        val details = apiEx.localizedMessage ?: apiEx.message ?: statusName
+        val shaHint = if (apiEx.statusCode == 10) {
+            " (Verifique SHA-1 da chave de assinatura e default_web_client_id no Firebase)"
+        } else {
+            ""
+        }
+        return "Falha ao conectar [Código ${apiEx.statusCode}]: $statusName — $details$shaHint"
+    }
+
     return when (throwable) {
         is FirebaseNetworkException,
         is UnknownHostException,
         is SocketTimeoutException,
         is IOException ->
-            "Sem conexão com a internet. Verifique sua rede e tente novamente."
+            "Falha ao conectar [Rede]: Sem conexão com a internet (${throwable.localizedMessage ?: "verifique sua rede"})."
         is FirebaseAuthInvalidCredentialsException ->
-            "Credenciais inválidas ou expiradas. Tente entrar com sua conta Google novamente."
+            "Falha ao conectar [${throwable.errorCode}]: ${throwable.localizedMessage ?: "Credenciais inválidas ou expiradas."}"
         is FirebaseAuthInvalidUserException ->
-            "Esta conta não foi encontrada ou está desativada."
+            "Falha ao conectar [${throwable.errorCode}]: ${throwable.localizedMessage ?: "Conta não encontrada ou desativada."}"
         is FirebaseAuthUserCollisionException ->
-            "Este e-mail já está vinculado a outra forma de acesso."
+            "Falha ao conectar [${throwable.errorCode}]: ${throwable.localizedMessage ?: "E-mail já vinculado a outro provedor."}"
         is FirebaseAuthException ->
-            "Não foi possível autenticar no servidor (${throwable.errorCode}). Tente novamente."
+            "Falha ao conectar [${throwable.errorCode}]: ${throwable.localizedMessage ?: "Erro no Firebase Auth."}"
         is GetCredentialException ->
-            "Falha ao autenticar com o Google. Verifique sua conexão e conta no dispositivo."
+            "Falha ao conectar [${throwable.type}]: ${throwable.errorMessage ?: throwable.localizedMessage ?: "Erro no Credential Manager."}"
         else ->
-            "Erro de conexão ou autenticação ao entrar. Tente novamente."
+            "Falha ao conectar: ${throwable.localizedMessage ?: throwable::class.java.simpleName}"
     }
 }
 
@@ -138,6 +166,27 @@ fun AuthScreen(
     var isAutoChecking by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    suspend fun showAuthFailure(msg: String) {
+        errorMessage = msg
+        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
+    }
+
+    fun resolveWebClientIdOrNull(): String? {
+        val webClientId = context.getString(R.string.default_web_client_id).trim()
+        return webClientId.takeIf { it.isNotBlank() }
+    }
+
+    fun checkPlayServicesAvailable(): String? {
+        val availability = GoogleApiAvailability.getInstance()
+        val statusCode = availability.isGooglePlayServicesAvailable(context)
+        if (statusCode != ConnectionResult.SUCCESS) {
+            val statusMsg = availability.getErrorString(statusCode)
+            return "Google Play Services indisponível [Código $statusCode]: $statusMsg"
+        }
+        return null
+    }
+
     suspend fun handleGoogleCredentialResponse(credential: androidx.credentials.Credential) {
         if (credential is CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -149,22 +198,28 @@ fun AuthScreen(
             if (user != null) {
                 onSignedIn(user)
             } else {
-                val msg = "Não foi possível concluir o login com o Google."
-                errorMessage = msg
-                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                showAuthFailure("Falha ao conectar: FirebaseAuth retornou usuário nulo.")
             }
         } else {
-            val msg = "Tipo de credencial incompatível recebido."
-            errorMessage = msg
-            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            showAuthFailure("Falha ao conectar: tipo de credencial incompatível (${credential.type}).")
         }
     }
 
     LaunchedEffect(Unit) {
         try {
+            val playError = checkPlayServicesAvailable()
+            if (playError != null) {
+                Log.w(AUTH_TAG, playError)
+                return@LaunchedEffect
+            }
+            val webClientId = resolveWebClientIdOrNull()
+            if (webClientId == null) {
+                Log.e(AUTH_TAG, "default_web_client_id está vazio em R.string.default_web_client_id")
+                return@LaunchedEffect
+            }
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(true)
-                .setServerClientId(context.getString(R.string.default_web_client_id))
+                .setServerClientId(webClientId)
                 .setAutoSelectEnabled(true)
                 .build()
             val request = GetCredentialRequest.Builder()
@@ -180,9 +235,7 @@ fun AuthScreen(
             Log.w(AUTH_TAG, "Auto sign-in cancelled by user", e)
         } catch (e: FirebaseNetworkException) {
             Log.w(AUTH_TAG, "Network error during auto sign-in", e)
-            val msg = mapAuthErrorMessage(e)
-            errorMessage = msg
-            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
+            showAuthFailure(mapAuthErrorMessage(e))
         } catch (e: Exception) {
             Log.w(AUTH_TAG, "Auto sign-in skipped", e)
         } finally {
@@ -196,9 +249,22 @@ fun AuthScreen(
             isLoading = true
             errorMessage = null
             try {
-                val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(
-                    context.getString(R.string.default_web_client_id)
-                ).build()
+                val playError = checkPlayServicesAvailable()
+                if (playError != null) {
+                    Log.e(AUTH_TAG, playError)
+                    showAuthFailure(playError)
+                    return@launch
+                }
+
+                val webClientId = resolveWebClientIdOrNull()
+                if (webClientId == null) {
+                    val msg = "Falha de configuração: R.string.default_web_client_id está vazio."
+                    Log.e(AUTH_TAG, msg)
+                    showAuthFailure(msg)
+                    return@launch
+                }
+
+                val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
                 val request = GetCredentialRequest.Builder()
                     .addCredentialOption(signInWithGoogleOption)
                     .build()
@@ -207,17 +273,20 @@ fun AuthScreen(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: GetCredentialCancellationException) {
-                Log.w(AUTH_TAG, "Google Sign-In cancelled by user", e)
+                Log.w(AUTH_TAG, "Google Sign-In cancelled/rejected (${e.type}): ${e.errorMessage}", e)
+                val apiEx = extractApiException(e)
+                val msg = if (apiEx != null) {
+                    mapAuthErrorMessage(apiEx)
+                } else {
+                    "Falha/Cancelamento [${e.type}]: ${e.errorMessage ?: "Seleção cancelada ou assinatura SHA-1 não autorizada no Firebase."}"
+                }
+                showAuthFailure(msg)
             } catch (e: GetCredentialException) {
-                Log.e(AUTH_TAG, "CredentialManager error during Google Sign-In", e)
-                val msg = mapAuthErrorMessage(e)
-                errorMessage = msg
-                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
+                Log.e(AUTH_TAG, "CredentialManager error during Google Sign-In (${e.type})", e)
+                showAuthFailure(mapAuthErrorMessage(e))
             } catch (e: Exception) {
                 Log.e(AUTH_TAG, "Unexpected error during Google Sign-In", e)
-                val msg = mapAuthErrorMessage(e)
-                errorMessage = msg
-                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
+                showAuthFailure(mapAuthErrorMessage(e))
             } finally {
                 isLoading = false
             }

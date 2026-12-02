@@ -71,6 +71,11 @@ jobs:
             exit 1
           fi
 
+          if [ ! -f "./debug.keystore" ] && [ -f "./debug.keystore.base64" ]; then
+            base64 -d "./debug.keystore.base64" > "./debug.keystore"
+            echo "Restored fixed debug keystore from debug.keystore.base64."
+          fi
+
           if [ ! -f "./debug.keystore" ]; then
             "$KEYTOOL_BIN" -genkeypair \
               -noprompt \
@@ -85,10 +90,10 @@ jobs:
           fi
 
           if [ ! -f "./debug.keystore" ]; then
-            echo "::error::Failed to create ./debug.keystore."
+            echo "::error::Failed to prepare ./debug.keystore."
             exit 1
           fi
-          echo "Temporary debug keystore is ready."
+          echo "Debug keystore is ready."
 
       - name: Build debug APK
         shell: bash
