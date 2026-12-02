@@ -1,0 +1,147 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    // Exclusivamente 1 conta possui a função de Administrador (Personal Trainer)
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'eneaspit@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidRole(role) {
+      return role is string && (role == 'ADMIN' || role == 'STUDENT');
+    }
+
+    function hasValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'inviteCode', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'inviteCode', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isBoundedString(data.displayName, 1, 80)
+        && data.email is string && data.email.size() <= 120
+        && isValidRole(data.role)
+        && data.inviteCode is string && data.inviteCode.size() <= 20
+        && data.active is bool
+        && hasValidTimestamp(data.createdAt)
+        && hasValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPrescribedRoutine(data) {
+      return data.keys().hasAll(['trainerId', 'trainerName', 'studentId', 'studentName', 'name', 'description', 'restTimeSeconds', 'restBetweenExercisesSeconds', 'exercises', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['trainerId', 'trainerName', 'studentId', 'studentName', 'name', 'description', 'restTimeSeconds', 'restBetweenExercisesSeconds', 'exercises', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.trainerId)
+        && isBoundedString(data.trainerName, 1, 80)
+        && isValidId(data.studentId)
+        && isBoundedString(data.studentName, 1, 80)
+        && isBoundedString(data.name, 1, 80)
+        && data.description is string && data.description.size() <= 250
+        && data.restTimeSeconds is int && data.restTimeSeconds >= 0 && data.restTimeSeconds <= 600
+        && data.restBetweenExercisesSeconds is int && data.restBetweenExercisesSeconds >= 0 && data.restBetweenExercisesSeconds <= 900
+        && data.exercises is list && data.exercises.size() >= 1 && data.exercises.size() <= 40
+        && data.active is bool
+        && hasValidTimestamp(data.createdAt)
+        && hasValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudWorkoutLog(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'trainerId', 'routineName', 'prescribedRoutineId', 'startTimeMillis', 'endTimeMillis', 'durationSeconds', 'totalVolumeKg', 'totalCompletedSets', 'totalExercises', 'exercises', 'createdAt'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'trainerId', 'routineName', 'prescribedRoutineId', 'startTimeMillis', 'endTimeMillis', 'durationSeconds', 'totalVolumeKg', 'totalCompletedSets', 'totalExercises', 'averageRpe', 'exercises', 'createdAt'])
+        && isValidId(data.studentId)
+        && isBoundedString(data.studentName, 1, 80)
+        && data.trainerId is string && data.trainerId.size() <= 128
+        && isBoundedString(data.routineName, 1, 80)
+        && data.prescribedRoutineId is string && data.prescribedRoutineId.size() <= 80
+        && data.startTimeMillis is int && data.startTimeMillis >= 0
+        && data.endTimeMillis is int && data.endTimeMillis >= data.startTimeMillis
+        && data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400
+        && data.totalVolumeKg is number && data.totalVolumeKg >= 0 && data.totalVolumeKg <= 1000000
+        && data.totalCompletedSets is int && data.totalCompletedSets >= 0 && data.totalCompletedSets <= 500
+        && data.totalExercises is int && data.totalExercises >= 0 && data.totalExercises <= 50
+        && (!('averageRpe' in data) || (data.averageRpe is number && data.averageRpe >= 1 && data.averageRpe <= 10))
+        && data.exercises is list && data.exercises.size() <= 50
+        && hasValidTimestamp(data.createdAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow delete: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && (
+          (isAdmin() && incoming().role == 'ADMIN') ||
+          (!isAdmin() && incoming().role == 'STUDENT')
+        );
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().active == existing().active
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin() && incoming().role == 'ADMIN') ||
+          (!isAdmin() && incoming().role == 'STUDENT')
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'inviteCode', 'updatedAt']);
+    }
+
+    match /prescribed_routines/{routineId} {
+      allow get, list: if isSignedIn() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow create: if isAdmin()
+        && isValidId(routineId)
+        && isValidPrescribedRoutine(incoming())
+        && incoming().trainerId == request.auth.uid
+        && exists(/databases/$(database)/documents/users/$(incoming().studentId));
+      allow update: if isAdmin()
+        && isValidId(routineId)
+        && isValidPrescribedRoutine(incoming())
+        && incoming().trainerId == existing().trainerId
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['trainerName', 'studentName', 'name', 'description', 'restTimeSeconds', 'restBetweenExercisesSeconds', 'exercises', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(routineId);
+    }
+
+    match /cloud_workout_logs/{logId} {
+      allow get, list: if isSignedIn() && (isAdmin() || existing().studentId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidCloudWorkoutLog(incoming())
+        && incoming().studentId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

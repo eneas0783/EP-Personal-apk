@@ -1,0 +1,6 @@
+{
+  "name": "EP Training",
+  "description": "Aplicativo de alta performance para monitoramento de treinos de musculação, cargas, fichas e PRs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

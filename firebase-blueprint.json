@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "EP Training Cloud Schema (Single Exclusive Admin)",
+  "description": "Schema Firestore do EP Training para perfil exclusivo de Administrador (Personal Trainer), lista global de alunos, fichas prescritas e histórico de treinos na nuvem.",
+  "entities": {
+    "UserCloudProfile": {
+      "title": "UserCloudProfile",
+      "description": "Perfil do usuário autenticado: apenas 1 conta exclusiva possui role ADMIN; todas as demais são STUDENT.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID do usuário." },
+        "displayName": { "type": "string", "description": "Nome de exibição do usuário." },
+        "email": { "type": "string", "description": "E-mail normalizado do usuário." },
+        "role": { "type": "string", "enum": ["ADMIN", "STUDENT"], "description": "Função exclusiva ADMIN ou padrão STUDENT." },
+        "inviteCode": { "type": "string", "description": "Campo legado mantido vazio." },
+        "active": { "type": "boolean", "description": "Indica se o perfil está ativo." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp do servidor na criação." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp do servidor na última atualização." }
+      },
+      "required": ["uid", "displayName", "email", "role", "inviteCode", "active", "createdAt", "updatedAt"]
+    },
+    "PrescribedRoutine": {
+      "title": "PrescribedRoutine",
+      "description": "Ficha de treino criada, editada e atribuída pelo Administrador diretamente para qualquer aluno cadastrado.",
+      "type": "object",
+      "properties": {
+        "trainerId": { "type": "string" },
+        "trainerName": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "restTimeSeconds": { "type": "integer" },
+        "restBetweenExercisesSeconds": { "type": "integer" },
+        "exercises": { "type": "array", "items": { "type": "object" } },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trainerId", "trainerName", "studentId", "studentName", "name", "description", "restTimeSeconds", "restBetweenExercisesSeconds", "exercises", "active", "createdAt", "updatedAt"]
+    },
+    "CloudWorkoutLog": {
+      "title": "CloudWorkoutLog",
+      "description": "Registro imutável na nuvem de um treino concluído pelo Aluno, sincronizado automaticamente para consulta do Administrador.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "trainerId": { "type": "string" },
+        "routineName": { "type": "string" },
+        "prescribedRoutineId": { "type": "string" },
+        "startTimeMillis": { "type": "integer" },
+        "endTimeMillis": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "totalVolumeKg": { "type": "number" },
+        "totalCompletedSets": { "type": "integer" },
+        "totalExercises": { "type": "integer" },
+        "averageRpe": { "type": "number" },
+        "exercises": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentName", "trainerId", "routineName", "prescribedRoutineId", "startTimeMillis", "endTimeMillis", "durationSeconds", "totalVolumeKg", "totalCompletedSets", "totalExercises", "exercises", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserCloudProfile" },
+      "description": "Perfis dos usuários; leitura global restrita exclusivamente ao Administrador Único."
+    },
+    "/prescribed_routines/{routineId}": {
+      "schema": { "$ref": "#/entities/PrescribedRoutine" },
+      "description": "Fichas prescritas gerenciadas exclusivamente pelo Administrador para qualquer aluno."
+    },
+    "/cloud_workout_logs/{logId}": {
+      "schema": { "$ref": "#/entities/CloudWorkoutLog" },
+      "description": "Histórico de execuções sincronizado automaticamente pelos alunos e visível ao Administrador."
+    }
+  }
+}

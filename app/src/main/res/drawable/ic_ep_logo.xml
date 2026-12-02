@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="200dp"
+    android:height="200dp"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+
+    <!-- Solid pure dark background -->
+    <path
+        android:pathData="M0,0h200v200h-200z"
+        android:fillColor="#0B0B0E" />
+
+    <!-- 1. BOLD METALLIC GOLD "E" -->
+    <!-- Left spine -->
+    <path
+        android:pathData="M24,24 L68,24 L68,140 L24,140 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="24"
+                android:startY="24"
+                android:endX="68"
+                android:endY="140"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFF0B3" />
+                <item android:offset="0.5" android:color="#D4AF37" />
+                <item android:offset="1.0" android:color="#946E19" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top bar of E -->
+    <path
+        android:pathData="M68,24 L94,24 L94,48 L68,48 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="68"
+                android:startY="24"
+                android:endX="94"
+                android:endY="48"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFF0B3" />
+                <item android:offset="1.0" android:color="#E0BA45" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Middle bar of E -->
+    <path
+        android:pathData="M68,68 L88,68 L88,92 L68,92 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="68"
+                android:startY="68"
+                android:endX="88"
+                android:endY="92"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFE885" />
+                <item android:offset="1.0" android:color="#D4AF37" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Bottom bar of E -->
+    <path
+        android:pathData="M68,116 L94,116 L94,140 L68,140 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="68"
+                android:startY="116"
+                android:endX="94"
+                android:endY="140"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#D4AF37" />
+                <item android:offset="1.0" android:color="#8C6615" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 2. BOLD METALLIC GOLD "P" -->
+    <!-- Left spine of P -->
+    <path
+        android:pathData="M106,24 L132,24 L132,140 L106,140 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="106"
+                android:startY="24"
+                android:endX="132"
+                android:endY="140"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFF0B3" />
+                <item android:offset="0.5" android:color="#D4AF37" />
+                <item android:offset="1.0" android:color="#946E19" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Loop of P -->
+    <path
+        android:pathData="M132,24 L162,24 C176,24 184,34 184,54 C184,74 176,84 162,84 L132,84 Z M132,44 L158,44 C164,44 168,48 168,54 C168,60 164,64 158,64 L132,64 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="132"
+                android:startY="24"
+                android:endX="184"
+                android:endY="84"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFF5C2" />
+                <item android:offset="0.5" android:color="#D4AF37" />
+                <item android:offset="1.0" android:color="#7A560E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 3. GOLD BARBELL BELOW -->
+    <!-- Horizontal bar -->
+    <path
+        android:pathData="M52,168 L148,168 L148,174 L52,174 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="52"
+                android:startY="168"
+                android:endX="148"
+                android:endY="174"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#D4AF37" />
+                <item android:offset="0.5" android:color="#FFF5C2" />
+                <item android:offset="1.0" android:color="#D4AF37" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left inner plate -->
+    <path
+        android:pathData="M34,152 C34,149 36,147 39,147 L43,147 C46,147 48,149 48,152 L48,190 C48,193 46,195 43,195 L39,195 C36,195 34,193 34,190 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="34"
+                android:startY="147"
+                android:endX="48"
+                android:endY="195"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFF5C2" />
+                <item android:offset="0.5" android:color="#D4AF37" />
+                <item android:offset="1.0" android:color="#7A560E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left outer plate -->
+    <path
+        android:pathData="M20,158 C20,156 22,154 24,154 L27,154 C29,154 31,156 31,158 L31,184 C31,186 29,188 27,188 L24,188 C22,188 20,186 20,184 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="20"
+                android:startY="154"
+                android:endX="31"
+                android:endY="188"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFE885" />
+                <item android:offset="1.0" android:color="#946E19" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Right inner plate -->
+    <path
+        android:pathData="M152,152 C152,149 154,147 157,147 L161,147 C164,147 166,149 166,152 L166,190 C166,193 164,195 161,195 L157,195 C154,195 152,193 152,190 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="152"
+                android:startY="147"
+                android:endX="166"
+                android:endY="195"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFF5C2" />
+                <item android:offset="0.5" android:color="#D4AF37" />
+                <item android:offset="1.0" android:color="#7A560E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Right outer plate -->
+    <path
+        android:pathData="M169,158 C169,156 171,154 173,154 L176,154 C178,154 180,156 180,158 L180,184 C180,186 178,188 176,188 L173,188 C171,188 169,186 169,184 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="169"
+                android:startY="154"
+                android:endX="180"
+                android:endY="188"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFE885" />
+                <item android:offset="1.0" android:color="#946E19" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+</vector>
