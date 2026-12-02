@@ -231,7 +231,9 @@ class WorkoutViewModel(
                     uid = currentUserId,
                     displayName = localProfile?.name?.ifBlank { currentUserDisplayName } ?: currentUserDisplayName,
                     email = currentUserEmail
-                )
+                ).onFailure { err ->
+                    _cloudActionMessage.value = err.message
+                }
             }
         }
     }

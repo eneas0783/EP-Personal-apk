@@ -22,6 +22,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
@@ -90,6 +92,16 @@ fun EPTrainingApp(
     var activeSummary by remember { mutableStateOf<WorkoutSummary?>(null) }
     val isWorkoutActive by viewModel.isWorkoutActive.collectAsState()
     val pendingWorkout by viewModel.pendingWorkoutRecovery.collectAsState()
+    val cloudActionMessage by viewModel.cloudActionMessage.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(cloudActionMessage) {
+        val message = cloudActionMessage
+        if (!message.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(message)
+            viewModel.clearCloudActionMessage()
+        }
+    }
 
     // Retenção e integridade de estado na rotação (Item 12):
     // Se houver treino ativo em andamento, garante permanência na tela de treino ao vivo
@@ -191,6 +203,7 @@ fun EPTrainingApp(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = DarkBg,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
                 // Item 3: Linha divisória com efeito degradê dourado (#D4AF37) idêntico à Top Bar,

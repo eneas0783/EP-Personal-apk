@@ -30,6 +30,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,13 +72,22 @@ import com.example.ui.theme.TextSecondary
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 private const val AUTH_TAG = "AuthScreen"
 
@@ -90,6 +102,28 @@ suspend fun signOutWithCredentialClear(context: Context) {
     }
 }
 
+private fun mapAuthErrorMessage(throwable: Throwable): String {
+    return when (throwable) {
+        is FirebaseNetworkException,
+        is UnknownHostException,
+        is SocketTimeoutException,
+        is IOException ->
+            "Sem conexão com a internet. Verifique sua rede e tente novamente."
+        is FirebaseAuthInvalidCredentialsException ->
+            "Credenciais inválidas ou expiradas. Tente entrar com sua conta Google novamente."
+        is FirebaseAuthInvalidUserException ->
+            "Esta conta não foi encontrada ou está desativada."
+        is FirebaseAuthUserCollisionException ->
+            "Este e-mail já está vinculado a outra forma de acesso."
+        is FirebaseAuthException ->
+            "Não foi possível autenticar no servidor (${throwable.errorCode}). Tente novamente."
+        is GetCredentialException ->
+            "Falha ao autenticar com o Google. Verifique sua conexão e conta no dispositivo."
+        else ->
+            "Erro de conexão ou autenticação ao entrar. Tente novamente."
+    }
+}
+
 @Composable
 fun AuthScreen(
     onSignedIn: (FirebaseUser) -> Unit,
@@ -98,6 +132,7 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var isLoading by remember { mutableStateOf(false) }
     var isAutoChecking by remember { mutableStateOf(true) }
@@ -114,10 +149,14 @@ fun AuthScreen(
             if (user != null) {
                 onSignedIn(user)
             } else {
-                errorMessage = "Não foi possível concluir o login com o Google."
+                val msg = "Não foi possível concluir o login com o Google."
+                errorMessage = msg
+                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
             }
         } else {
-            errorMessage = "Tipo de credencial incompatível recebido."
+            val msg = "Tipo de credencial incompatível recebido."
+            errorMessage = msg
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
         }
     }
 
@@ -133,10 +172,17 @@ fun AuthScreen(
                 .build()
             val result = credentialManager.getCredential(context, request)
             handleGoogleCredentialResponse(result.credential)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: NoCredentialException) {
             // Nenhum login automático salvo ainda; permanece na tela de boas-vindas
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Auto sign-in cancelled by user", e)
+        } catch (e: FirebaseNetworkException) {
+            Log.w(AUTH_TAG, "Network error during auto sign-in", e)
+            val msg = mapAuthErrorMessage(e)
+            errorMessage = msg
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
         } catch (e: Exception) {
             Log.w(AUTH_TAG, "Auto sign-in skipped", e)
         } finally {
@@ -158,14 +204,20 @@ fun AuthScreen(
                     .build()
                 val result = credentialManager.getCredential(context, request)
                 handleGoogleCredentialResponse(result.credential)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: GetCredentialCancellationException) {
                 Log.w(AUTH_TAG, "Google Sign-In cancelled by user", e)
             } catch (e: GetCredentialException) {
                 Log.e(AUTH_TAG, "CredentialManager error during Google Sign-In", e)
-                errorMessage = "Falha ao autenticar com o Google. Verifique sua conta e tente novamente."
+                val msg = mapAuthErrorMessage(e)
+                errorMessage = msg
+                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
             } catch (e: Exception) {
                 Log.e(AUTH_TAG, "Unexpected error during Google Sign-In", e)
-                errorMessage = e.localizedMessage ?: "Erro inesperado ao entrar."
+                val msg = mapAuthErrorMessage(e)
+                errorMessage = msg
+                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
             } finally {
                 isLoading = false
             }
@@ -174,7 +226,8 @@ fun AuthScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = DarkBg
+        containerColor = DarkBg,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
