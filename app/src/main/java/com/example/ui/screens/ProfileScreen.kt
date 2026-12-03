@@ -179,25 +179,21 @@ fun ProfileScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Cabeçalho do Perfil (Foto, Nome, Peso Atual e Botão Editar)
+            // 1. Cabeçalho do Perfil (Foto, Nome, Peso com Variação e Botão Editar)
             item(key = "profile_header") {
                 ProfileHeaderCard(
                     profile = userProfile,
+                    weightHistory = weightHistory,
                     onEditClick = { showEditProfileDialog = true }
                 )
             }
 
-            // 2. Gráfico de Evolução de Peso (Data vs Peso em kg)
-            item(key = "weight_evolution") {
-                WeightEvolutionCard(weightHistory = weightHistory)
-            }
-
-            // 3. Calendário Mensal de Treinos (marca visualmente dias concluídos)
+            // 2. Calendário Mensal de Treinos (marca visualmente dias concluídos)
             item(key = "monthly_calendar") {
                 MonthlyTrainingCalendarCard(sessions = allSessions)
             }
 
-            // 4. Volume de Séries por Grupamento Muscular (exclui WARMUP)
+            // 3. Volume de Séries por Grupamento Muscular (exclui WARMUP)
             item(key = "muscle_volume") {
                 MuscleVolumeCard(
                     weeklySets = weeklySetsByMuscle,
@@ -207,7 +203,7 @@ fun ProfileScreen(
                 )
             }
 
-            // 5. Destaques de Performance (Top 3 1RM e Top 3 Volume por Sessão - exclui WARMUP)
+            // 4. Destaques de Performance (Top 3 1RM e Top 3 Volume por Sessão - exclui WARMUP)
             item(key = "performance_highlights") {
                 ProfilePerformanceHighlightsCard(
                     allSets = allCompletedSets,
@@ -215,7 +211,7 @@ fun ProfileScreen(
                 )
             }
 
-            // 6. Evolução de Carga Máxima (Dropdown com exercícios executados >1 vez, últimos 5 treinos)
+            // 5. Evolução de Carga Máxima (Dropdown com exercícios executados >1 vez, últimos 5 treinos)
             item(key = "max_load_evolution") {
                 MaxLoadEvolutionDropdownCard(
                     exercises = exercisesPerformedMultipleTimes,
@@ -253,6 +249,10 @@ fun ProfileScreen(
         WeeklyGoalsModal(
             currentGoals = weeklyGoals,
             onDismiss = { showWeeklyGoalsDialog = false },
+            onResetToAuto = {
+                viewModel.resetWeeklyGoalsToAuto()
+                showWeeklyGoalsDialog = false
+            },
             onSave = { updatedGoals ->
                 viewModel.updateWeeklyGoals(updatedGoals)
                 showWeeklyGoalsDialog = false
@@ -262,13 +262,27 @@ fun ProfileScreen(
 }
 
 /**
- * Cabeçalho do Perfil com Avatar 1:1, Nome, Peso Atual e Botão Editar Perfil
+ * Cabeçalho do Perfil com Avatar 1:1, Nome, Peso + Indicador de Variação (▲/▼) e Botão Editar Perfil
  */
 @Composable
 private fun ProfileHeaderCard(
     profile: ProfileEntity?,
+    weightHistory: List<WeightHistoryEntity>,
     onEditClick: () -> Unit
 ) {
+    val ptBrLocale = remember { Locale("pt", "BR") }
+    val currentWeight = profile?.currentWeightKg ?: weightHistory.lastOrNull()?.weightKg ?: 0f
+    val previousWeight = if (weightHistory.size >= 2) weightHistory[weightHistory.size - 2].weightKg else null
+    val weightDiff = if (previousWeight != null) currentWeight - previousWeight else 0f
+
+    fun formatKg(value: Float): String {
+        return if (value % 1f == 0f) {
+            "${value.toInt()} kg"
+        } else {
+            String.format(ptBrLocale, "%.1f kg", value)
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -321,7 +335,10 @@ private fun ProfileHeaderCard(
                     maxLines = 1
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Icon(
                         imageVector = Icons.Default.Scale,
                         contentDescription = null,
@@ -330,16 +347,34 @@ private fun ProfileHeaderCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Peso Atual: ",
+                        text = "Peso: ",
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
                     Text(
-                        text = "${profile?.currentWeightKg ?: 0f} kg",
+                        text = formatKg(currentWeight),
                         color = GoldLight,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Black
                     )
+                    if (previousWeight != null && kotlin.math.abs(weightDiff) > 0.001f) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        val isGain = weightDiff > 0f
+                        val arrow = if (isGain) "▲" else "▼"
+                        val badgeColor = if (isGain) {
+                            com.example.ui.theme.SuccessGreen
+                        } else {
+                            com.example.ui.theme.FailureRed
+                        }
+                        val diffText = String.format(ptBrLocale, "%.1f kg", kotlin.math.abs(weightDiff))
+                        Text(
+                            text = "$arrow $diffText",
+                            color = badgeColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("weight_variation_badge")
+                        )
+                    }
                 }
             }
 
@@ -358,128 +393,6 @@ private fun ProfileHeaderCard(
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Editar", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-/**
- * Gráfico de Evolução de Peso (Data vs Peso em kg)
- */
-@Composable
-private fun WeightEvolutionCard(
-    weightHistory: List<WeightHistoryEntity>
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-            .testTag("card_weight_evolution"),
-        colors = CardDefaults.cardColors(containerColor = DarkSurface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.ShowChart,
-                    contentDescription = null,
-                    tint = GoldPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "EVOLUÇÃO DE PESO",
-                    color = GoldLight,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (weightHistory.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(100.dp)
-                        .background(DarkSurfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Nenhum histórico de peso registrado ainda.",
-                        color = TextMuted,
-                        fontSize = 12.sp
-                    )
-                }
-            } else {
-                val weights = weightHistory.map { it.weightKg }
-                val dateFormatter = remember { SimpleDateFormat("dd/MM", Locale("pt", "BR")) }
-                val initialWeight = weightHistory.first().weightKg
-                val latestWeight = weightHistory.last().weightKg
-                val diff = latestWeight - initialWeight
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text("Peso Inicial", color = TextSecondary, fontSize = 10.sp)
-                        Text("$initialWeight kg", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Variação", color = TextSecondary, fontSize = 10.sp)
-                        val sign = if (diff >= 0f) "+" else ""
-                        Text(
-                            text = "$sign${String.format(Locale.US, "%.1f", diff)} kg",
-                            color = if (diff <= 0f) GoldLight else GoldAmber,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Atual", color = TextSecondary, fontSize = 10.sp)
-                        Text("$latestWeight kg", color = GoldLight, fontSize = 14.sp, fontWeight = FontWeight.Black)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (weights.size >= 2) {
-                    WeightLineChart(
-                        weights = weights,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(dateFormatter.format(Date(weightHistory.first().dateMillis)), color = TextMuted, fontSize = 9.sp)
-                        Text(dateFormatter.format(Date(weightHistory.last().dateMillis)), color = TextMuted, fontSize = 9.sp)
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(80.dp)
-                            .background(DarkSurfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "1 registro: $latestWeight kg.\nEdite seu peso no perfil para traçar a linha de evolução!",
-                            color = TextMuted,
-                            fontSize = 11.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
             }
         }
     }
@@ -866,9 +779,9 @@ private fun MuscleVolumeCard(
                     monthlySets[group.displayName] ?: 0f
                 }
 
-                val goal = weeklyGoals[group.displayName] ?: 16
+                val goal = weeklyGoals[group.displayName] ?: 0
                 val progress = if (isWeekly) {
-                    (setsCount / goal.toFloat()).coerceIn(0f, 1f)
+                    if (goal > 0) (setsCount / goal.toFloat()).coerceIn(0f, 1f) else 0f
                 } else {
                     (setsCount / maxMonthlySets).coerceIn(0f, 1f)
                 }
@@ -906,7 +819,7 @@ private fun MuscleVolumeCard(
                                 .height(10.dp)
                                 .clip(RoundedCornerShape(5.dp))
                                 .background(
-                                    if (isWeekly && setsCount >= goal.toFloat()) GoldLight else GoldPrimary
+                                    if (isWeekly && goal > 0 && setsCount >= goal.toFloat()) GoldLight else GoldPrimary
                                 )
                         )
                     }
@@ -1322,18 +1235,22 @@ private fun EditProfileModal(
     var name by remember { mutableStateOf(currentProfile.name) }
     var weightText by remember { mutableStateOf(currentProfile.currentWeightKg.toString()) }
     var photoPath by remember { mutableStateOf(currentProfile.photoUri) }
+    var bitmapToCrop by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var isProcessingImage by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
             isProcessingImage = true
             coroutineScope.launch {
-                val processed = ImageUtils.processAndSaveProfileImage(context, uri)
-                photoPath = processed
+                val loaded = ImageUtils.loadBitmapForCropping(context, uri)
                 isProcessingImage = false
+                if (loaded != null) {
+                    bitmapToCrop?.recycle()
+                    bitmapToCrop = loaded
+                }
             }
         }
     }
@@ -1355,10 +1272,22 @@ private fun EditProfileModal(
                         .clip(CircleShape)
                         .background(DarkSurfaceVariant)
                         .border(1.5.dp, GoldPrimary, CircleShape)
-                        .clickable { photoPickerLauncher.launch("image/*") },
+                        .clickable {
+                            photoPickerLauncher.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (photoPath != null && File(photoPath!!).exists()) {
+                    if (isProcessingImage) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = GoldPrimary,
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                    } else if (photoPath != null && File(photoPath!!).exists()) {
                         AsyncImage(
                             model = File(photoPath!!),
                             contentDescription = "Avatar",
@@ -1370,7 +1299,15 @@ private fun EditProfileModal(
                     }
                 }
 
-                TextButton(onClick = { photoPickerLauncher.launch("image/*") }) {
+                TextButton(
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            androidx.activity.result.PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                            )
+                        )
+                    }
+                ) {
                     Text("Alterar Foto (1:1)", color = GoldLight, fontSize = 12.sp)
                 }
 
@@ -1463,21 +1400,35 @@ private fun EditProfileModal(
         },
         containerColor = DarkSurfaceElevated
     )
+
+    if (bitmapToCrop != null) {
+        com.example.ui.components.ProfileImageCropperDialog(
+            sourceBitmap = bitmapToCrop!!,
+            onDismiss = { bitmapToCrop = null },
+            onCropped = { savedPath ->
+                if (savedPath != null) {
+                    photoPath = savedPath
+                }
+                bitmapToCrop = null
+            }
+        )
+    }
 }
 
 /**
- * Modal para Cadastrar e Editar Metas Semanais de Séries por Grupo Muscular (Item 17)
+ * Modal para Cadastrar e Editar Metas Semanais de Séries por Grupo Muscular (Item 17 + Auto Sync v1.04)
  */
 @Composable
 fun WeeklyGoalsModal(
     currentGoals: Map<String, Int>,
     onSave: (Map<String, Int>) -> Unit,
+    onResetToAuto: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val editedGoals = remember {
         mutableStateMapOf<String, Int>().apply {
             MuscleGroup.entries.forEach { group ->
-                put(group.displayName, currentGoals[group.displayName] ?: 16)
+                put(group.displayName, currentGoals[group.displayName] ?: 0)
             }
         }
     }
@@ -1499,16 +1450,30 @@ fun WeeklyGoalsModal(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "weekly_goals_header") {
-                    Text(
-                        text = "Defina a meta semanal de séries desejadas para cada grupo muscular:",
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Calculado automaticamente a partir das séries válidas das suas rotinas ativas (ou personalize abaixo):",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                        if (onResetToAuto != null) {
+                            OutlinedButton(
+                                onClick = onResetToAuto,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("btn_recalculate_auto_weekly_goals"),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldLight),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.5f)),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Recalcular das Rotinas Ativas", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
 
                 items(MuscleGroup.entries.toTypedArray(), key = { it.name }) { group ->
-                    val goal = editedGoals[group.displayName] ?: 16
+                    val goal = editedGoals[group.displayName] ?: 0
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1529,8 +1494,8 @@ fun WeeklyGoalsModal(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {
-                                    val current = editedGoals[group.displayName] ?: 16
-                                    if (current > 1) {
+                                    val current = editedGoals[group.displayName] ?: 0
+                                    if (current > 0) {
                                         editedGoals[group.displayName] = current - 1
                                     }
                                 },
@@ -1550,7 +1515,7 @@ fun WeeklyGoalsModal(
 
                             IconButton(
                                 onClick = {
-                                    val current = editedGoals[group.displayName] ?: 16
+                                    val current = editedGoals[group.displayName] ?: 0
                                     if (current < 100) {
                                         editedGoals[group.displayName] = current + 1
                                     }

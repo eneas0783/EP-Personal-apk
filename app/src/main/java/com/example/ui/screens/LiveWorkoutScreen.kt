@@ -23,20 +23,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,54 +50,53 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import com.example.ui.components.ExercisePickerDialog
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import com.example.model.ExerciseType
-import com.example.util.KeyboardUtils
-import com.example.util.TimeFormatter
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.entity.ExerciseEntity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.ActiveExercise
 import com.example.model.ActiveSet
+import com.example.model.ExerciseType
 import com.example.model.RpeScale
 import com.example.model.SetType
 import com.example.model.WorkoutSummary
 import com.example.ui.components.EPTopAppBar
+import com.example.ui.components.ExercisePickerDialog
 import com.example.ui.components.RestTimerBanner
 import com.example.ui.components.RpePickerModal
 import com.example.ui.theme.DarkBg
 import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.DarkSurfaceElevated
 import com.example.ui.theme.DarkSurfaceVariant
-import com.example.ui.theme.DropsetPurple
-import com.example.ui.theme.FailureRed
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.GoldPrimary
@@ -107,7 +105,10 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarmupOrange
+import com.example.util.KeyboardUtils
+import com.example.util.TimeFormatter
 import com.example.viewmodel.WorkoutViewModel
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun LiveWorkoutScreen(
@@ -117,9 +118,8 @@ fun LiveWorkoutScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val activeWorkout by viewModel.activeWorkout.collectAsState()
-    val allExercises by viewModel.allExercises.collectAsState()
-    val elapsedTimeSeconds by viewModel.workoutElapsedTimeSeconds.collectAsState()
+    val activeWorkout by viewModel.activeWorkout.collectAsStateWithLifecycle()
+    val allExercises by viewModel.allExercises.collectAsStateWithLifecycle()
 
     // Solicita permissão para notificações pop-up no Android 13+ (API 33+)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -127,8 +127,8 @@ fun LiveWorkoutScreen(
             contract = ActivityResultContracts.RequestPermission()
         ) { _ -> }
 
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            val check = androidx.core.content.ContextCompat.checkSelfPermission(
+        LaunchedEffect(Unit) {
+            val check = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             )
@@ -138,21 +138,13 @@ fun LiveWorkoutScreen(
         }
     }
 
-    androidx.compose.runtime.LaunchedEffect(context) {
+    LaunchedEffect(context) {
         viewModel.setApplicationContext(context)
     }
 
-    // Timer states
-    val restTimerVisible by viewModel.restTimerVisible.collectAsState()
-    val restTimerRemaining by viewModel.restTimerRemaining.collectAsState()
-    val restTimerTotal by viewModel.restTimerTotal.collectAsState()
-    val restTimerIsRunning by viewModel.restTimerIsRunning.collectAsState()
-    val restTimerLabel by viewModel.restTimerLabel.collectAsState()
-    val restTimerCompletedAlert by viewModel.restTimerCompletedAlert.collectAsState()
-    val runningStopwatchSetId by viewModel.runningStopwatchSetId.collectAsState()
-
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
 
     var showFinishConfirmDialog by remember { mutableStateOf(false) }
     var showCancelConfirmDialog by remember { mutableStateOf(false) }
@@ -160,7 +152,8 @@ fun LiveWorkoutScreen(
     var showEditRestDialog by remember { mutableStateOf(false) }
     var exerciseForRestEdit by remember { mutableStateOf<ActiveExercise?>(null) }
 
-    if (activeWorkout == null) {
+    val workout = activeWorkout
+    if (workout == null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -170,7 +163,10 @@ fun LiveWorkoutScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Nenhum treino em andamento", color = TextSecondary)
                 Spacer(modifier = Modifier.height(12.dp))
-                Button(onClick = onWorkoutCancelled, colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = DarkBg)) {
+                Button(
+                    onClick = onWorkoutCancelled,
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = DarkBg)
+                ) {
                     Text("Voltar")
                 }
             }
@@ -178,8 +174,9 @@ fun LiveWorkoutScreen(
         return
     }
 
-    val workout = activeWorkout!!
-    val timeFormatted = TimeFormatter.formatWorkoutDuration(elapsedTimeSeconds)
+    val exercisesCount by remember(workout.exercises) {
+        derivedStateOf { workout.exercises.size }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -193,23 +190,9 @@ fun LiveWorkoutScreen(
                     showCancelConfirmDialog = true
                 },
                 actions = {
-                    // Elapsed Time Badge
-                    Surface(
-                        color = DarkSurfaceVariant,
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.padding(end = 6.dp)
-                    ) {
-                        Text(
-                            text = timeFormatted,
-                            color = GoldLight,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                    }
+                    // Estado do relógio isolado: nunca recompõe o LazyColumn a cada segundo
+                    WorkoutElapsedBadge(elapsedSecondsFlow = viewModel.workoutElapsedTimeSeconds)
 
-                    // CONCLUIR TREINO BUTTON
                     Button(
                         onClick = {
                             KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
@@ -234,166 +217,206 @@ fun LiveWorkoutScreen(
                     }
                 }
             )
-        },
-        bottomBar = {
-            // Floating Rest Timer Countdown Banner
-            RestTimerBanner(
-                visible = restTimerVisible,
-                remainingSeconds = restTimerRemaining,
-                totalSeconds = restTimerTotal,
-                isRunning = restTimerIsRunning,
-                timerLabel = restTimerLabel,
-                onAddSeconds = { viewModel.addTimerSeconds(it) },
-                onTogglePause = { viewModel.togglePauseTimer() },
-                onSkip = { viewModel.skipTimer() }
-            )
         }
     ) { innerPadding ->
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(innerPadding)
         ) {
-            // Header stats row: Routine name & quick edit rest
-            item(key = "live_workout_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "EXERCÍCIOS DA SESSÃO (${workout.exercises.size})",
-                        color = GoldLight,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-
-                    TextButton(
-                        onClick = {
-                            exerciseForRestEdit = null
-                            showEditRestDialog = true
-                        },
-                        modifier = Modifier.testTag("btn_edit_workout_rest")
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(key = "live_workout_header", contentType = "header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(imageVector = Icons.Default.Timer, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Descanso: ${workout.defaultRestBetweenSetsSeconds}s / ${workout.defaultRestBetweenExercisesSeconds}s", color = TextSecondary, fontSize = 11.sp)
+                        Text(
+                            text = "EXERCÍCIOS DA SESSÃO ($exercisesCount)",
+                            color = GoldLight,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+
+                        TextButton(
+                            onClick = {
+                                exerciseForRestEdit = null
+                                showEditRestDialog = true
+                            },
+                            modifier = Modifier.testTag("btn_edit_workout_rest")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Timer,
+                                contentDescription = null,
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Descanso: ${workout.defaultRestBetweenSetsSeconds}s / ${workout.defaultRestBetweenExercisesSeconds}s",
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
-            }
 
-            // Exercise items
-            if (workout.exercises.isEmpty()) {
-                item(key = "empty_workout_placeholder") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Nenhum exercício adicionado a esta sessão.", color = TextMuted, fontSize = 14.sp)
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(
-                                onClick = { showAddExerciseDialog = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = DarkBg)
-                            ) {
-                                Text("+ Adicionar Primeiro Exercício", fontWeight = FontWeight.Bold)
+                if (workout.exercises.isEmpty()) {
+                    item(key = "empty_workout_placeholder", contentType = "empty_placeholder") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 40.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Nenhum exercício adicionado a esta sessão.", color = TextMuted, fontSize = 14.sp)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(
+                                    onClick = { showAddExerciseDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = DarkBg)
+                                ) {
+                                    Text("+ Adicionar Primeiro Exercício", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                items(workout.exercises, key = { it.localId }) { activeExercise ->
-                    ActiveExerciseCard(
-                        exercise = activeExercise,
-                        context = context,
-                        runningStopwatchSetId = runningStopwatchSetId,
-                        onStartStopwatch = { setId ->
-                            viewModel.startSetStopwatch(activeExercise.localId, setId)
-                        },
-                        onPauseStopwatch = { setId ->
-                            viewModel.pauseSetStopwatch(activeExercise.localId, setId)
-                        },
-                        onUpdateTime = { setId, time ->
-                            viewModel.updateSetTime(activeExercise.localId, setId, time)
-                        },
-                        onAddSet = {
-                            KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
-                            viewModel.addSetToExercise(activeExercise.localId, SetType.NORMAL)
-                        },
-                        onAddWarmupSet = {
-                            KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
-                            viewModel.addSetToExercise(activeExercise.localId, SetType.WARMUP)
-                        },
-                        onToggleWarmupType = { setId ->
-                            viewModel.toggleWarmupSetType(activeExercise.localId, setId)
-                        },
-                        onRemoveSet = { setId ->
-                            KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
-                            viewModel.removeSetFromExercise(activeExercise.localId, setId)
-                        },
-                        onUpdateSet = { setId, weight, reps, type ->
-                            viewModel.updateSet(activeExercise.localId, setId, weight, reps, type)
-                        },
-                        onUpdateSetRpe = { setId, rpe ->
-                            viewModel.updateSetRpe(activeExercise.localId, setId, rpe)
-                        },
-                        onToggleSetCompleted = { setId ->
-                            KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
-                            viewModel.toggleSetCompleted(activeExercise.localId, setId, context)
-                        },
-                        onUpdateNotes = { notes ->
-                            viewModel.updateExerciseNotes(activeExercise.localId, notes)
-                        },
-                        onEditRest = {
-                            exerciseForRestEdit = activeExercise
-                            showEditRestDialog = true
-                        },
-                        onRemoveExercise = {
-                            KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
-                            viewModel.removeExerciseFromWorkout(activeExercise.localId)
+                } else {
+                    items(
+                        items = workout.exercises,
+                        key = { it.localId },
+                        contentType = { "active_exercise_card" }
+                    ) { activeExercise ->
+                        val localId = activeExercise.localId
+                        val onStartStopwatch = remember(localId, viewModel) {
+                            { setId: String -> viewModel.startSetStopwatch(localId, setId) }
                         }
-                    )
+                        val onPauseStopwatch = remember(localId, viewModel) {
+                            { setId: String -> viewModel.pauseSetStopwatch(localId, setId) }
+                        }
+                        val onUpdateTime = remember(localId, viewModel) {
+                            { setId: String, time: Int -> viewModel.updateSetTime(localId, setId, time) }
+                        }
+                        val onAddSet = remember(localId, viewModel, keyboardController, focusManager) {
+                            {
+                                KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
+                                viewModel.addSetToExercise(localId, SetType.NORMAL)
+                            }
+                        }
+                        val onAddWarmupSet = remember(localId, viewModel, keyboardController, focusManager) {
+                            {
+                                KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
+                                viewModel.addSetToExercise(localId, SetType.WARMUP)
+                            }
+                        }
+                        val onToggleWarmupType = remember(localId, viewModel) {
+                            { setId: String -> viewModel.toggleWarmupSetType(localId, setId) }
+                        }
+                        val onRemoveSet = remember(localId, viewModel, keyboardController, focusManager) {
+                            { setId: String ->
+                                KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
+                                viewModel.removeSetFromExercise(localId, setId)
+                            }
+                        }
+                        val onUpdateSet = remember(localId, viewModel) {
+                            { setId: String, weight: Float, reps: Int, type: SetType ->
+                                viewModel.updateSet(localId, setId, weight, reps, type)
+                            }
+                        }
+                        val onUpdateSetRpe = remember(localId, viewModel) {
+                            { setId: String, rpe: Float? -> viewModel.updateSetRpe(localId, setId, rpe) }
+                        }
+                        val onToggleSetCompleted = remember(localId, viewModel, context, keyboardController, focusManager) {
+                            { setId: String ->
+                                KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
+                                viewModel.toggleSetCompleted(localId, setId, context)
+                            }
+                        }
+                        val onUpdateNotes = remember(localId, viewModel) {
+                            { notes: String -> viewModel.updateExerciseNotes(localId, notes) }
+                        }
+                        val onEditRest = remember(activeExercise) {
+                            {
+                                exerciseForRestEdit = activeExercise
+                                showEditRestDialog = true
+                            }
+                        }
+                        val onRemoveExercise = remember(localId, viewModel, keyboardController, focusManager) {
+                            {
+                                KeyboardUtils.hideKeyboardAndClearFocus(keyboardController, focusManager)
+                                viewModel.removeExerciseFromWorkout(localId)
+                            }
+                        }
+
+                        ActiveExerciseCard(
+                            exercise = activeExercise,
+                            runningStopwatchSetIdFlow = viewModel.runningStopwatchSetId,
+                            onStartStopwatch = onStartStopwatch,
+                            onPauseStopwatch = onPauseStopwatch,
+                            onUpdateTime = onUpdateTime,
+                            onAddSet = onAddSet,
+                            onAddWarmupSet = onAddWarmupSet,
+                            onToggleWarmupType = onToggleWarmupType,
+                            onRemoveSet = onRemoveSet,
+                            onUpdateSet = onUpdateSet,
+                            onUpdateSetRpe = onUpdateSetRpe,
+                            onToggleSetCompleted = onToggleSetCompleted,
+                            onUpdateNotes = onUpdateNotes,
+                            onEditRest = onEditRest,
+                            onRemoveExercise = onRemoveExercise
+                        )
+                    }
+                }
+
+                item(key = "btn_add_exercise", contentType = "action_button") {
+                    OutlinedButton(
+                        onClick = { showAddExerciseDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_add_exercise_to_live_workout"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                        border = ButtonDefaults.outlinedButtonBorder.copy(
+                            brush = Brush.horizontalGradient(listOf(GoldPrimary, GoldLight))
+                        )
+                    ) {
+                        Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp), tint = GoldPrimary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("+ Adicionar Exercício à Sessão", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+
+                item(key = "btn_cancel_workout", contentType = "cancel_button") {
+                    TextButton(
+                        onClick = { showCancelConfirmDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Descartar / Cancelar Treino",
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                // Espaço para o banner flutuante do timer de descanso não cobrir o último item
+                item(key = "live_bottom_spacer", contentType = "spacer") {
+                    Spacer(modifier = Modifier.height(110.dp))
                 }
             }
 
-            // Button to Add Exercise dynamically to current session
-            item(key = "btn_add_exercise") {
-                OutlinedButton(
-                    onClick = { showAddExerciseDialog = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("btn_add_exercise_to_live_workout"),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
-                    border = ButtonDefaults.outlinedButtonBorder.copy(
-                        brush = Brush.horizontalGradient(listOf(GoldPrimary, GoldLight))
-                    )
-                ) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp), tint = GoldPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("+ Adicionar Exercício à Sessão", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                }
-            }
-
-            // Cancel workout option
-            item(key = "btn_cancel_workout") {
-                TextButton(
-                    onClick = { showCancelConfirmDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Descartar / Cancelar Treino", color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f), fontSize = 13.sp)
-                }
-            }
-
-            item(key = "live_bottom_spacer") {
-                Spacer(modifier = Modifier.height(60.dp))
-            }
+            // Banner de Descanso totalmente isolado em overlay: não força relayout do LazyColumn ao animar nem recompõe a lista a cada segundo
+            IsolatedRestTimerBar(
+                viewModel = viewModel,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 
@@ -552,7 +575,64 @@ fun LiveWorkoutScreen(
         )
     }
 
-    // Alerta Pop-up em Primeiro Plano ao Finalizar o Tempo de Descanso (Padronizado ultra-sucinto)
+    // Pop-up de conclusão do descanso também isolado para não recompor a lista
+    IsolatedTimerCompletionDialog(viewModel = viewModel)
+}
+
+@Composable
+private fun WorkoutElapsedBadge(elapsedSecondsFlow: StateFlow<Long>) {
+    val elapsedTimeSeconds by elapsedSecondsFlow.collectAsStateWithLifecycle()
+    val timeFormatted by remember(elapsedTimeSeconds) {
+        derivedStateOf { TimeFormatter.formatWorkoutDuration(elapsedTimeSeconds) }
+    }
+
+    Surface(
+        color = DarkSurfaceVariant,
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier.padding(end = 6.dp)
+    ) {
+        Text(
+            text = timeFormatted,
+            color = GoldLight,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun IsolatedRestTimerBar(
+    viewModel: WorkoutViewModel,
+    modifier: Modifier = Modifier
+) {
+    val restTimerVisible by viewModel.restTimerVisible.collectAsStateWithLifecycle()
+    val restTimerRemaining by viewModel.restTimerRemaining.collectAsStateWithLifecycle()
+    val restTimerTotal by viewModel.restTimerTotal.collectAsStateWithLifecycle()
+    val restTimerIsRunning by viewModel.restTimerIsRunning.collectAsStateWithLifecycle()
+    val restTimerLabel by viewModel.restTimerLabel.collectAsStateWithLifecycle()
+
+    val onAddSeconds = remember(viewModel) { { sec: Int -> viewModel.addTimerSeconds(sec) } }
+    val onTogglePause = remember(viewModel) { { viewModel.togglePauseTimer() } }
+    val onSkip = remember(viewModel) { { viewModel.skipTimer() } }
+
+    RestTimerBanner(
+        visible = restTimerVisible,
+        remainingSeconds = restTimerRemaining,
+        totalSeconds = restTimerTotal,
+        isRunning = restTimerIsRunning,
+        timerLabel = restTimerLabel,
+        onAddSeconds = onAddSeconds,
+        onTogglePause = onTogglePause,
+        onSkip = onSkip,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun IsolatedTimerCompletionDialog(viewModel: WorkoutViewModel) {
+    val restTimerCompletedAlert by viewModel.restTimerCompletedAlert.collectAsStateWithLifecycle()
     if (restTimerCompletedAlert != null) {
         AlertDialog(
             onDismissRequest = { viewModel.dismissCompletionAlert() },
@@ -610,8 +690,7 @@ fun LiveWorkoutScreen(
 @Composable
 private fun ActiveExerciseCard(
     exercise: ActiveExercise,
-    context: Context,
-    runningStopwatchSetId: String?,
+    runningStopwatchSetIdFlow: StateFlow<String?>,
     onStartStopwatch: (setId: String) -> Unit,
     onPauseStopwatch: (setId: String) -> Unit,
     onUpdateTime: (setId: String, timeSeconds: Int) -> Unit,
@@ -627,8 +706,29 @@ private fun ActiveExerciseCard(
     onRemoveExercise: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
+    val synergistsText by remember(exercise.synergists) {
+        derivedStateOf {
+            if (exercise.synergists.isEmpty()) "" else {
+                "Sinergistas (+0,5): ${exercise.synergists.joinToString(", ") { it.displayName }}"
+            }
+        }
+    }
+
+    val indexedSets by remember(exercise.sets) {
+        derivedStateOf {
+            var workingCounter = 0
+            exercise.sets.map { set ->
+                val workingNum = if (set.type == SetType.WARMUP) null else {
+                    workingCounter += 1
+                    workingNumOrCount(workingCounter)
+                }
+                set to workingNum
+            }
+        }
+    }
 
     Card(
         modifier = Modifier
@@ -667,7 +767,6 @@ private fun ActiveExerciseCard(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
-                        // Item 11: Exibe EXCLUSIVAMENTE o RPE médio do último treino
                         if (!exercise.previousRpeSummary.isNullOrBlank()) {
                             Text("•", color = TextMuted, fontSize = 11.sp)
                             Text(
@@ -679,9 +778,9 @@ private fun ActiveExerciseCard(
                             )
                         }
                     }
-                    if (exercise.synergists.isNotEmpty()) {
+                    if (synergistsText.isNotEmpty()) {
                         Text(
-                            text = "Sinergistas (+0,5): ${exercise.synergists.joinToString(", ") { it.displayName }}",
+                            text = synergistsText,
                             color = GoldLight.copy(alpha = 0.8f),
                             fontSize = 10.5.sp,
                             maxLines = 1
@@ -759,7 +858,7 @@ private fun ActiveExerciseCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Dynamic Table Headers (Coluna 'Tipo' Removida - Item 4 & 14)
+            // Dynamic Table Headers
             when (exercise.exerciseType) {
                 ExerciseType.BODYWEIGHT -> {
                     Row(
@@ -825,21 +924,15 @@ private fun ActiveExerciseCard(
                 }
             }
 
-            // Sets rows (aquecimento antes das séries válidas)
-            var workingCounter = 0
-            exercise.sets.forEach { set ->
-                val workingNum = if (set.type == SetType.WARMUP) null else {
-                    workingCounter += 1
-                    workingCounter
-                }
-                androidx.compose.runtime.key(set.id) {
-                    val isStopwatchRunning = runningStopwatchSetId == set.id
+            // Sets rows com chaves únicas estáveis (key(set.id))
+            indexedSets.forEach { (set, workingNum) ->
+                key(set.id) {
                     SetRowItem(
                         exerciseName = exercise.name,
                         exerciseType = exercise.exerciseType,
                         set = set,
                         workingSetNumber = workingNum,
-                        isStopwatchRunning = isStopwatchRunning,
+                        runningStopwatchSetIdFlow = runningStopwatchSetIdFlow,
                         onStartStopwatch = { onStartStopwatch(set.id) },
                         onPauseStopwatch = { onPauseStopwatch(set.id) },
                         onUpdateTime = { time -> onUpdateTime(set.id, time) },
@@ -913,10 +1006,8 @@ private fun ActiveExerciseCard(
     }
 }
 
-/**
- * Caixa de Entrada Numérica Otimizada para Tabela de Séries (Item 6)
- * Alinhamento vertical centralizado sem cortes na base dos dígitos
- */
+private fun workingNumOrCount(value: Int): Int = value
+
 @Composable
 private fun TableNumericInputField(
     value: String,
@@ -924,9 +1015,10 @@ private fun TableNumericInputField(
     placeholder: String,
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Number,
-    fontSize: androidx.compose.ui.unit.TextUnit = 12.sp,
+    fontSize: TextUnit = 12.sp,
     textColor: Color = TextPrimary,
     fontStyle: FontStyle = FontStyle.Normal,
+    onFocusChanged: (Boolean) -> Unit = {},
     testTag: String = ""
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -943,7 +1035,10 @@ private fun TableNumericInputField(
                 color = if (isFocused) GoldPrimary else DarkSurfaceVariant,
                 shape = RoundedCornerShape(6.dp)
             )
-            .onFocusChanged { isFocused = it.isFocused },
+            .onFocusChanged {
+                isFocused = it.isFocused
+                onFocusChanged(it.isFocused)
+            },
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         singleLine = true,
         textStyle = androidx.compose.ui.text.TextStyle(
@@ -982,7 +1077,7 @@ private fun SetRowItem(
     exerciseType: ExerciseType,
     set: ActiveSet,
     workingSetNumber: Int?,
-    isStopwatchRunning: Boolean,
+    runningStopwatchSetIdFlow: StateFlow<String?>,
     onStartStopwatch: () -> Unit,
     onPauseStopwatch: () -> Unit,
     onUpdateTime: (Int) -> Unit,
@@ -992,14 +1087,39 @@ private fun SetRowItem(
     onToggleCompleted: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var weightText by remember(set.weightKg) {
-        mutableStateOf(if (set.weightKg <= 0f) "" else if (set.weightKg % 1f == 0f) set.weightKg.toInt().toString() else set.weightKg.toString())
+    fun formatWeight(w: Float): String {
+        return if (w <= 0f) "" else if (w % 1f == 0f) w.toInt().toString() else w.toString()
     }
-    var repsText by remember(set.reps) {
-        mutableStateOf(if (set.reps <= 0) "" else set.reps.toString())
-    }
-    var timeText by remember(set.timeSeconds) {
+
+    var isWeightFocused by remember(set.id) { mutableStateOf(false) }
+    var isRepsFocused by remember(set.id) { mutableStateOf(false) }
+    var isTimeFocused by remember(set.id) { mutableStateOf(false) }
+
+    var weightText by remember(set.id) { mutableStateOf(formatWeight(set.weightKg)) }
+    var repsText by remember(set.id) { mutableStateOf(if (set.reps <= 0) "" else set.reps.toString()) }
+    var timeText by remember(set.id) {
         mutableStateOf(if (set.timeSeconds <= 0) "" else TimeFormatter.formatMmSs(set.timeSeconds))
+    }
+
+    LaunchedEffect(set.weightKg, isWeightFocused) {
+        if (!isWeightFocused) {
+            val formatted = formatWeight(set.weightKg)
+            if (weightText != formatted) weightText = formatted
+        }
+    }
+
+    LaunchedEffect(set.reps, isRepsFocused) {
+        if (!isRepsFocused) {
+            val formatted = if (set.reps <= 0) "" else set.reps.toString()
+            if (repsText != formatted) repsText = formatted
+        }
+    }
+
+    LaunchedEffect(set.timeSeconds, isTimeFocused) {
+        if (!isTimeFocused) {
+            val formatted = if (set.timeSeconds <= 0) "" else TimeFormatter.formatMmSs(set.timeSeconds)
+            if (timeText != formatted) timeText = formatted
+        }
     }
 
     var showRpePicker by remember { mutableStateOf(false) }
@@ -1030,39 +1150,14 @@ private fun SetRowItem(
     val rowTextColor = if (isWarmup) TextSecondary else TextPrimary
     val rowFontStyle = if (isWarmup) FontStyle.Italic else FontStyle.Normal
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(rowBg)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val prevText = remember(
+        isWarmup,
+        exerciseType,
+        set.previousTimeSeconds,
+        set.previousReps,
+        set.previousWeightKg
     ) {
-        // Set Label (AQ badge para aquecimento ou número da série válida; toque alterna entre AQ e Normal)
-        Box(
-            modifier = Modifier
-                .width(30.dp)
-                .height(38.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (isWarmup) WarmupOrange.copy(alpha = 0.18f) else Color.Transparent)
-                .clickable { onToggleWarmupType() }
-                .testTag("btn_toggle_set_type_${set.setNumber}"),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = if (isWarmup) "AQ" else "${workingSetNumber ?: set.setNumber}",
-                color = if (isWarmup) WarmupOrange else TextPrimary,
-                fontSize = if (isWarmup) 11.sp else 12.sp,
-                fontWeight = FontWeight.Bold,
-                fontStyle = rowFontStyle
-            )
-        }
-
-        Spacer(modifier = Modifier.width(4.dp))
-
-        // Previous Reference
-        val prevText = if (isWarmup) {
+        if (isWarmup) {
             "Aquec."
         } else {
             when (exerciseType) {
@@ -1084,6 +1179,37 @@ private fun SetRowItem(
                 }
             }
         }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(rowBg)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(30.dp)
+                .height(38.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (isWarmup) WarmupOrange.copy(alpha = 0.18f) else Color.Transparent)
+                .clickable { onToggleWarmupType() }
+                .testTag("btn_toggle_set_type_${set.setNumber}"),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (isWarmup) "AQ" else "${workingSetNumber ?: set.setNumber}",
+                color = if (isWarmup) WarmupOrange else TextPrimary,
+                fontSize = if (isWarmup) 11.sp else 12.sp,
+                fontWeight = FontWeight.Bold,
+                fontStyle = rowFontStyle
+            )
+        }
+
+        Spacer(modifier = Modifier.width(4.dp))
 
         Text(
             text = prevText,
@@ -1106,6 +1232,7 @@ private fun SetRowItem(
                         val r = it.toIntOrNull() ?: 0
                         onUpdate(0f, r, set.type)
                     },
+                    onFocusChanged = { isRepsFocused = it },
                     placeholder = "0",
                     keyboardType = KeyboardType.Number,
                     fontSize = 12.sp,
@@ -1127,6 +1254,7 @@ private fun SetRowItem(
                         val t = TimeFormatter.parseMmSsToSeconds(it)
                         onUpdateTime(t)
                     },
+                    onFocusChanged = { isTimeFocused = it },
                     placeholder = "00:00",
                     keyboardType = KeyboardType.Text,
                     fontSize = 11.sp,
@@ -1138,39 +1266,23 @@ private fun SetRowItem(
 
                 Spacer(modifier = Modifier.width(4.dp))
 
-                Box(
-                    modifier = Modifier
-                        .width(52.dp)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isStopwatchRunning) GoldPrimary else DarkSurface)
-                        .border(
-                            1.dp,
-                            if (isStopwatchRunning) GoldLight else GoldPrimary.copy(alpha = 0.5f),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .clickable {
-                            if (isStopwatchRunning) onPauseStopwatch() else onStartStopwatch()
-                        }
-                        .testTag("btn_stopwatch_${set.setNumber}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isStopwatchRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isStopwatchRunning) "Pausar" else "Iniciar",
-                        tint = if (isStopwatchRunning) DarkBg else GoldPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                IsolatedStopwatchButton(
+                    setId = set.id,
+                    setNumber = set.setNumber,
+                    runningStopwatchSetIdFlow = runningStopwatchSetIdFlow,
+                    onStartStopwatch = onStartStopwatch,
+                    onPauseStopwatch = onPauseStopwatch
+                )
             }
             ExerciseType.WEIGHT_REPS -> {
                 TableNumericInputField(
                     value = weightText,
                     onValueChange = {
                         weightText = it
-                        val w = it.toFloatOrNull() ?: 0f
+                        val w = it.replace(",", ".").toFloatOrNull() ?: 0f
                         onUpdate(w, set.reps, set.type)
                     },
+                    onFocusChanged = { isWeightFocused = it },
                     placeholder = "0",
                     keyboardType = KeyboardType.Decimal,
                     fontSize = 11.sp,
@@ -1189,6 +1301,7 @@ private fun SetRowItem(
                         val r = it.toIntOrNull() ?: 0
                         onUpdate(set.weightKg, r, set.type)
                     },
+                    onFocusChanged = { isRepsFocused = it },
                     placeholder = "0",
                     keyboardType = KeyboardType.Number,
                     fontSize = 11.sp,
@@ -1239,6 +1352,45 @@ private fun SetRowItem(
                 modifier = Modifier.size(16.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun IsolatedStopwatchButton(
+    setId: String,
+    setNumber: Int,
+    runningStopwatchSetIdFlow: StateFlow<String?>,
+    onStartStopwatch: () -> Unit,
+    onPauseStopwatch: () -> Unit
+) {
+    val runningStopwatchSetId by runningStopwatchSetIdFlow.collectAsStateWithLifecycle()
+    val isStopwatchRunning by remember(setId, runningStopwatchSetId) {
+        derivedStateOf { runningStopwatchSetId == setId }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(52.dp)
+            .height(40.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isStopwatchRunning) GoldPrimary else DarkSurface)
+            .border(
+                1.dp,
+                if (isStopwatchRunning) GoldLight else GoldPrimary.copy(alpha = 0.5f),
+                RoundedCornerShape(8.dp)
+            )
+            .clickable {
+                if (isStopwatchRunning) onPauseStopwatch() else onStartStopwatch()
+            }
+            .testTag("btn_stopwatch_$setNumber"),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isStopwatchRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
+            contentDescription = if (isStopwatchRunning) "Pausar" else "Iniciar",
+            tint = if (isStopwatchRunning) DarkBg else GoldPrimary,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

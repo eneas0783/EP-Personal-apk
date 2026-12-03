@@ -25,7 +25,9 @@ import java.util.Locale
 class WorkoutRepository(private val dao: WorkoutDao) {
 
     val allExercises: Flow<List<ExerciseEntity>> = dao.getAllExercises()
+    val allRoutineFolders: Flow<List<com.example.data.entity.RoutineFolderEntity>> = dao.getAllRoutineFolders()
     val allRoutines: Flow<List<RoutineEntity>> = dao.getAllRoutines()
+    val allRoutineExercises: Flow<List<RoutineExerciseEntity>> = dao.getAllRoutineExercises()
     val allSessions: Flow<List<WorkoutSessionEntity>> = dao.getAllSessions()
 
     fun getExercisesByMuscleGroup(group: String): Flow<List<ExerciseEntity>> {
@@ -65,13 +67,49 @@ class WorkoutRepository(private val dao: WorkoutDao) {
         return dao.getRoutineExercises(routineId)
     }
 
+    suspend fun createRoutineFolder(
+        name: String,
+        description: String = "",
+        isActive: Boolean = true,
+        initialRoutineIds: List<Long> = emptyList()
+    ): Long {
+        val folderId = dao.insertRoutineFolder(
+            com.example.data.entity.RoutineFolderEntity(
+                name = name.trim(),
+                description = description.trim(),
+                isActive = isActive
+            )
+        )
+        initialRoutineIds.forEach { routineId ->
+            dao.moveRoutineToFolder(routineId, folderId)
+        }
+        clearWeeklyGoalsOverride()
+        return folderId
+    }
+
+    suspend fun updateRoutineFolder(folder: com.example.data.entity.RoutineFolderEntity) {
+        dao.updateRoutineFolder(folder)
+        clearWeeklyGoalsOverride()
+    }
+
+    suspend fun deleteRoutineFolder(folderId: Long) {
+        dao.deleteFolderSafely(folderId)
+        clearWeeklyGoalsOverride()
+    }
+
+    suspend fun moveRoutineToFolder(routineId: Long, folderId: Long?) {
+        dao.moveRoutineToFolder(routineId, folderId)
+        clearWeeklyGoalsOverride()
+    }
+
     suspend fun saveRoutine(
         routineId: Long?,
         name: String,
         description: String,
         restTimeSeconds: Int,
         restBetweenExercisesSeconds: Int,
-        exercises: List<RoutineExerciseEntity>
+        exercises: List<RoutineExerciseEntity>,
+        folderId: Long? = null
     ): Long {
         val targetRoutineId = if (routineId == null || routineId == 0L) {
             dao.insertRoutine(
@@ -79,17 +117,21 @@ class WorkoutRepository(private val dao: WorkoutDao) {
                     name = name,
                     description = description,
                     restTimeSeconds = restTimeSeconds,
-                    restBetweenExercisesSeconds = restBetweenExercisesSeconds
+                    restBetweenExercisesSeconds = restBetweenExercisesSeconds,
+                    folderId = folderId
                 )
             )
         } else {
+            val existing = dao.getRoutineById(routineId)
             dao.updateRoutine(
                 RoutineEntity(
                     id = routineId,
                     name = name,
                     description = description,
                     restTimeSeconds = restTimeSeconds,
-                    restBetweenExercisesSeconds = restBetweenExercisesSeconds
+                    restBetweenExercisesSeconds = restBetweenExercisesSeconds,
+                    folderId = folderId,
+                    createdAt = existing?.createdAt ?: System.currentTimeMillis()
                 )
             )
             dao.deleteRoutineExercises(routineId)
@@ -100,12 +142,14 @@ class WorkoutRepository(private val dao: WorkoutDao) {
             ex.copy(routineId = targetRoutineId, orderIndex = index)
         }
         dao.insertRoutineExercises(itemsToInsert)
+        clearWeeklyGoalsOverride()
         return targetRoutineId
     }
 
     suspend fun deleteRoutine(routine: RoutineEntity) {
         dao.deleteRoutineExercises(routine.id)
         dao.deleteRoutine(routine)
+        clearWeeklyGoalsOverride()
     }
 
     suspend fun loadRoutineForWorkout(routineId: Long): ActiveWorkout {
@@ -402,6 +446,24 @@ class WorkoutRepository(private val dao: WorkoutDao) {
 
     suspend fun restoreBackup(backupInfo: com.example.util.ParsedBackupInfo, replaceExisting: Boolean) {
         com.example.util.DatabaseBackupManager.restoreToDatabase(dao, backupInfo, replaceExisting)
+        clearWeeklyGoalsOverride()
+    }
+
+    suspend fun exportSharedRoutineJson(folderId: Long?): String {
+        return com.example.util.DatabaseBackupManager.createSharedRoutineJson(dao, folderId)
+    }
+
+    suspend fun importSharedRoutine(sharedInfo: com.example.util.SharedRoutineInfo): Long {
+        val id = com.example.util.DatabaseBackupManager.importSharedRoutineToDatabase(dao, sharedInfo)
+        clearWeeklyGoalsOverride()
+        return id
+    }
+
+    suspend fun clearWeeklyGoalsOverride() {
+        val profile = dao.getUserProfile() ?: return
+        if (profile.weeklyGoalsJson != "{}") {
+            dao.updateUserProfile(profile.copy(weeklyGoalsJson = "{}"))
+        }
     }
 
     // --- Active Workout Persistence & Auto-Save ---

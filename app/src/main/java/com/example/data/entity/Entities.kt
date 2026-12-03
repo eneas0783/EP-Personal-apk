@@ -23,6 +23,16 @@ data class ExerciseEntity(
         get() = if (synergistMuscleGroups.isBlank()) emptyList() else synergistMuscleGroups.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 }
 
+@Entity(tableName = "routine_folders")
+data class RoutineFolderEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val name: String,
+    val description: String = "",
+    val isActive: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "routines")
 data class RoutineEntity(
     @PrimaryKey(autoGenerate = true)
@@ -31,6 +41,7 @@ data class RoutineEntity(
     val description: String = "",
     val restTimeSeconds: Int = 90,
     val restBetweenExercisesSeconds: Int = 120,
+    val folderId: Long? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 

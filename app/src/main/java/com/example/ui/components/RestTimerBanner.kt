@@ -34,6 +34,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,13 +74,21 @@ fun RestTimerBanner(
         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         modifier = modifier
     ) {
-        val progress = if (totalSeconds > 0) {
-            (remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
-        } else 0f
+        val progress by androidx.compose.runtime.remember(remainingSeconds, totalSeconds) {
+            androidx.compose.runtime.derivedStateOf {
+                if (totalSeconds > 0) {
+                    (remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+            }
+        }
 
-        val mins = remainingSeconds / 60
-        val secs = remainingSeconds % 60
-        val timeString = String.format("%02d:%02d", mins, secs)
+        val timeString by androidx.compose.runtime.remember(remainingSeconds) {
+            androidx.compose.runtime.derivedStateOf {
+                val mins = remainingSeconds / 60
+                val secs = remainingSeconds % 60
+                String.format("%02d:%02d", mins, secs)
+            }
+        }
 
         Surface(
             modifier = Modifier

@@ -95,19 +95,23 @@ fun OnboardingProfileScreen(
     var weightText by remember { mutableStateOf("") }
     var birthDateMillis by remember { mutableLongStateOf(System.currentTimeMillis() - (25L * 365 * 24 * 3600 * 1000)) } // ~25 anos padrão
     var savedPhotoPath by remember { mutableStateOf<String?>(null) }
+    var bitmapToCrop by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var isProcessingImage by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
             isProcessingImage = true
             coroutineScope.launch {
-                val processedPath = ImageUtils.processAndSaveProfileImage(context, uri)
-                savedPhotoPath = processedPath
+                val loaded = ImageUtils.loadBitmapForCropping(context, uri)
                 isProcessingImage = false
+                if (loaded != null) {
+                    bitmapToCrop?.recycle()
+                    bitmapToCrop = loaded
+                }
             }
         }
     }
@@ -171,7 +175,11 @@ fun OnboardingProfileScreen(
                     .background(DarkSurfaceVariant)
                     .border(2.dp, GoldPrimary, CircleShape)
                     .clickable {
-                        photoPickerLauncher.launch("image/*")
+                        photoPickerLauncher.launch(
+                            androidx.activity.result.PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                            )
+                        )
                     }
                     .testTag("avatar_profile_picker"),
                 contentAlignment = Alignment.Center
@@ -212,7 +220,13 @@ fun OnboardingProfileScreen(
             }
 
             TextButton(
-                onClick = { photoPickerLauncher.launch("image/*") },
+                onClick = {
+                    photoPickerLauncher.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                        )
+                    )
+                },
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 Text(
@@ -407,5 +421,18 @@ fun OnboardingProfileScreen(
                 )
             )
         }
+    }
+
+    if (bitmapToCrop != null) {
+        com.example.ui.components.ProfileImageCropperDialog(
+            sourceBitmap = bitmapToCrop!!,
+            onDismiss = { bitmapToCrop = null },
+            onCropped = { path ->
+                if (path != null) {
+                    savedPhotoPath = path
+                }
+                bitmapToCrop = null
+            }
+        )
     }
 }

@@ -24,15 +24,22 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import com.example.data.entity.RoutineFolderEntity
+import com.example.ui.components.CreateOrEditRoutineFolderDialog
 import com.example.ui.components.DatabaseBackupDialog
 import com.example.ui.components.ExercisePickerDialog
+import com.example.ui.components.MoveRoutineToFolderDialog
+import com.example.ui.components.RoutineFolderCard
 import com.example.ui.components.VolumeProgressionDashboardCard
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -96,6 +103,7 @@ fun RoutinesScreen(
     onResumeActiveWorkout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val routineFolders by viewModel.allRoutineFolders.collectAsState()
     val routines by viewModel.allRoutines.collectAsState()
     val allExercises by viewModel.allExercises.collectAsState()
     val isWorkoutActive by viewModel.isWorkoutActive.collectAsState()
@@ -103,8 +111,16 @@ fun RoutinesScreen(
     val weeklyProgression by viewModel.weeklyVolumeProgression.collectAsState()
 
     var showCreateRoutineDialog by remember { mutableStateOf(false) }
+    var preselectedFolderIdForNewRoutine by remember { mutableStateOf<Long?>(null) }
     var routineToEdit by remember { mutableStateOf<RoutineEntity?>(null) }
     var routineToDelete by remember { mutableStateOf<RoutineEntity?>(null) }
+    var routineToMove by remember { mutableStateOf<RoutineEntity?>(null) }
+
+    var showFolderDialog by remember { mutableStateOf(false) }
+    var folderToEdit by remember { mutableStateOf<RoutineFolderEntity?>(null) }
+    var folderToDelete by remember { mutableStateOf<RoutineFolderEntity?>(null) }
+    val expandedFolders = remember { mutableStateMapOf<Long, Boolean>() }
+
     var showBackupDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -131,6 +147,7 @@ fun RoutinesScreen(
             FloatingActionButton(
                 onClick = {
                     routineToEdit = null
+                    preselectedFolderIdForNewRoutine = null
                     showCreateRoutineDialog = true
                 },
                 containerColor = GoldPrimary,
@@ -263,10 +280,32 @@ fun RoutinesScreen(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
                     )
+
+                    OutlinedButton(
+                        onClick = {
+                            folderToEdit = null
+                            showFolderDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("btn_create_routine_folder"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CreateNewFolder,
+                            contentDescription = "Criar Rotina",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Criar Rotina", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
-            if (routines.isEmpty()) {
+            if (routineFolders.isEmpty() && routines.isEmpty()) {
                 item(key = "routines_empty_state") {
                     Box(
                         modifier = Modifier
@@ -275,7 +314,7 @@ fun RoutinesScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Nenhuma ficha criada ainda.\nToque no botão + para criar sua primeira ficha!",
+                            text = "Nenhuma ficha criada ainda.\nToque no botão + para criar sua primeira ficha ou em Criar Rotina para organizar pastas!",
                             color = TextMuted,
                             fontSize = 14.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -283,12 +322,71 @@ fun RoutinesScreen(
                     }
                 }
             } else {
-                items(routines, key = { it.id }) { routine ->
+                // 1. Pastas de Rotinas
+                items(routineFolders, key = { "folder_${it.id}" }) { folder ->
+                    val routinesInFolder = routines.filter { it.folderId == folder.id }
+                    val isExpanded = expandedFolders[folder.id] ?: folder.isActive
+                    RoutineFolderCard(
+                        folder = folder,
+                        routinesInFolder = routinesInFolder,
+                        isExpanded = isExpanded,
+                        onToggleExpand = { expandedFolders[folder.id] = !isExpanded },
+                        onToggleActive = { viewModel.toggleFolderActive(folder) },
+                        onAddRoutineToFolder = {
+                            routineToEdit = null
+                            preselectedFolderIdForNewRoutine = folder.id
+                            showCreateRoutineDialog = true
+                        },
+                        onEditFolder = {
+                            folderToEdit = folder
+                            showFolderDialog = true
+                        },
+                        onDeleteFolder = { folderToDelete = folder }
+                    ) { routine ->
+                        RoutineCard(
+                            routine = routine,
+                            showMoveButton = true,
+                            onStart = { onStartWorkout(routine.id) },
+                            onMoveToFolder = { routineToMove = routine },
+                            onEdit = {
+                                routineToEdit = routine
+                                preselectedFolderIdForNewRoutine = routine.folderId
+                                showCreateRoutineDialog = true
+                            },
+                            onDelete = { routineToDelete = routine }
+                        )
+                    }
+                }
+
+                // 2. Fichas Avulsas (fora de pastas)
+                val ungroupedRoutines = if (routineFolders.isEmpty()) {
+                    routines
+                } else {
+                    routines.filter { it.folderId == null }
+                }
+
+                if (routineFolders.isNotEmpty() && ungroupedRoutines.isNotEmpty()) {
+                    item(key = "ungrouped_routines_header") {
+                        Text(
+                            text = "FICHAS AVULSAS (${ungroupedRoutines.size})",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+
+                items(ungroupedRoutines, key = { "routine_${it.id}" }) { routine ->
                     RoutineCard(
                         routine = routine,
+                        showMoveButton = routineFolders.isNotEmpty(),
                         onStart = { onStartWorkout(routine.id) },
+                        onMoveToFolder = { routineToMove = routine },
                         onEdit = {
                             routineToEdit = routine
+                            preselectedFolderIdForNewRoutine = routine.folderId
                             showCreateRoutineDialog = true
                         },
                         onDelete = { routineToDelete = routine }
@@ -303,7 +401,7 @@ fun RoutinesScreen(
         }
     }
 
-    // Delete confirmation dialog
+    // Delete routine confirmation dialog
     if (routineToDelete != null) {
         AlertDialog(
             onDismissRequest = { routineToDelete = null },
@@ -329,14 +427,82 @@ fun RoutinesScreen(
         )
     }
 
+    // Delete folder confirmation dialog
+    if (folderToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { folderToDelete = null },
+            title = { Text("Excluir Rotina", color = TextPrimary) },
+            text = {
+                Text(
+                    "Deseja excluir a pasta '${folderToDelete?.name}'? As fichas dentro dela não serão apagadas e ficarão em Fichas Avulsas.",
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        folderToDelete?.let { viewModel.deleteRoutineFolder(it.id) }
+                        folderToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Excluir Pasta")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { folderToDelete = null }) {
+                    Text("Cancelar", color = TextSecondary)
+                }
+            },
+            containerColor = DarkSurfaceElevated
+        )
+    }
+
+    // Create / Edit Routine Folder Dialog
+    if (showFolderDialog) {
+        val ungrouped = routines.filter { it.folderId == null }
+        CreateOrEditRoutineFolderDialog(
+            folder = folderToEdit,
+            ungroupedRoutines = ungrouped,
+            onDismiss = { showFolderDialog = false },
+            onSave = { name, desc, isActive, selectedRoutineIds ->
+                val editing = folderToEdit
+                if (editing == null) {
+                    viewModel.createRoutineFolder(name, desc, isActive, selectedRoutineIds) {
+                        showFolderDialog = false
+                    }
+                } else {
+                    viewModel.updateRoutineFolder(editing.copy(name = name, description = desc, isActive = isActive)) {
+                        showFolderDialog = false
+                    }
+                }
+            }
+        )
+    }
+
+    // Move Routine to Folder Dialog
+    if (routineToMove != null) {
+        MoveRoutineToFolderDialog(
+            routine = routineToMove!!,
+            folders = routineFolders,
+            onDismiss = { routineToMove = null },
+            onSelectFolder = { targetFolderId ->
+                viewModel.moveRoutineToFolder(routineToMove!!.id, targetFolderId)
+                routineToMove = null
+            }
+        )
+    }
+
     // Create / Edit Routine Dialog
     if (showCreateRoutineDialog) {
         CreateOrEditRoutineDialog(
             routine = routineToEdit,
             availableExercises = allExercises,
+            availableFolders = routineFolders,
+            initialFolderId = routineToEdit?.folderId ?: preselectedFolderIdForNewRoutine,
             viewModel = viewModel,
             onDismiss = { showCreateRoutineDialog = false },
-            onSave = { name, desc, restSets, restExercises, selectedExercises ->
+            onSave = { name, desc, restSets, restExercises, folderId, selectedExercises ->
                 viewModel.createOrEditRoutine(
                     routineId = routineToEdit?.id,
                     name = name,
@@ -344,6 +510,7 @@ fun RoutinesScreen(
                     restSets = restSets,
                     restExercises = restExercises,
                     exercises = selectedExercises,
+                    folderId = folderId,
                     onDone = { showCreateRoutineDialog = false }
                 )
             }
@@ -362,7 +529,9 @@ fun RoutinesScreen(
 @Composable
 private fun RoutineCard(
     routine: RoutineEntity,
+    showMoveButton: Boolean = false,
     onStart: () -> Unit,
+    onMoveToFolder: () -> Unit = {},
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -394,6 +563,21 @@ private fun RoutineCard(
                 )
 
                 Row {
+                    if (showMoveButton) {
+                        IconButton(
+                            onClick = onMoveToFolder,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("btn_move_routine_${routine.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DriveFileMove,
+                                contentDescription = "Mover para Rotina",
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onEdit,
                         modifier = Modifier.size(36.dp)
@@ -520,6 +704,8 @@ private fun RoutineCard(
 fun CreateOrEditRoutineDialog(
     routine: RoutineEntity?,
     availableExercises: List<ExerciseEntity>,
+    availableFolders: List<RoutineFolderEntity> = emptyList(),
+    initialFolderId: Long? = routine?.folderId,
     viewModel: WorkoutViewModel,
     onDismiss: () -> Unit,
     onSave: (
@@ -527,6 +713,7 @@ fun CreateOrEditRoutineDialog(
         desc: String,
         restSets: Int,
         restExercises: Int,
+        folderId: Long?,
         exercises: List<RoutineExerciseEntity>
     ) -> Unit
 ) {
@@ -537,6 +724,7 @@ fun CreateOrEditRoutineDialog(
     var description by remember { mutableStateOf(routine?.description ?: "") }
     var restBetweenSetsText by remember { mutableStateOf(if (routine == null) "" else routine.restTimeSeconds.toString()) }
     var restBetweenExercisesText by remember { mutableStateOf(if (routine == null) "" else routine.restBetweenExercisesSeconds.toString()) }
+    var selectedFolderId by remember(routine?.id, initialFolderId) { mutableStateOf(initialFolderId) }
 
     val selectedExercises = remember {
         mutableStateListOf<RoutineExerciseEntity>()
@@ -606,6 +794,46 @@ fun CreateOrEditRoutineDialog(
                         ),
                         singleLine = true
                     )
+                }
+
+                if (availableFolders.isNotEmpty()) {
+                    item(key = "routine_folder_selector") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "PASTA DA ROTINA",
+                                color = GoldLight,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            androidx.compose.foundation.lazy.LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                item(key = "folder_opt_none") {
+                                    androidx.compose.material3.FilterChip(
+                                        selected = selectedFolderId == null,
+                                        onClick = { selectedFolderId = null },
+                                        label = { Text("Sem Pasta", fontSize = 11.sp) },
+                                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = GoldPrimary,
+                                            selectedLabelColor = DarkBg
+                                        )
+                                    )
+                                }
+                                items(availableFolders, key = { it.id }) { folder ->
+                                    androidx.compose.material3.FilterChip(
+                                        selected = selectedFolderId == folder.id,
+                                        onClick = { selectedFolderId = folder.id },
+                                        label = { Text(folder.name, fontSize = 11.sp) },
+                                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = GoldPrimary,
+                                            selectedLabelColor = DarkBg
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Default Rest Times Header
@@ -946,6 +1174,7 @@ fun CreateOrEditRoutineDialog(
                             description.trim(),
                             restSetsVal,
                             restExVal,
+                            selectedFolderId,
                             selectedExercises.toList()
                         )
                     }

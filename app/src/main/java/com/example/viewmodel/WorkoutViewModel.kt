@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,8 +45,14 @@ class WorkoutViewModel(
     private val repository: WorkoutRepository
 ) : ViewModel() {
 
-    // --- Routines & Exercises ---
+    // --- Routines, Folders (Rotinas) & Exercises ---
+    val allRoutineFolders: StateFlow<List<com.example.data.entity.RoutineFolderEntity>> = repository.allRoutineFolders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val allRoutines: StateFlow<List<RoutineEntity>> = repository.allRoutines
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allRoutineExercises: StateFlow<List<RoutineExerciseEntity>> = repository.allRoutineExercises
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allExercises: StateFlow<List<ExerciseEntity>> = repository.allExercises
@@ -320,10 +327,32 @@ class WorkoutViewModel(
         countMap
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    // Metas semanais de séries por grupo muscular (Item 17)
-    val weeklyGoals: StateFlow<Map<String, Int>> = userProfile.map { profile ->
-        parseWeeklyGoals(profile?.weeklyGoalsJson)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MuscleGroup.entries.associate { it.displayName to 16 })
+    // Metas semanais de séries por grupo muscular (Item 17 + Cálculo Automático v1.04)
+    val autoWeeklyGoals: StateFlow<Map<String, Int>> = combine(
+        allRoutineFolders,
+        allRoutines,
+        allRoutineExercises,
+        allExercises
+    ) { folders, routines, routineExercises, exercises ->
+        calculateAutoWeeklyGoals(
+            folders = folders,
+            routines = routines,
+            routineExercises = routineExercises,
+            exercises = exercises
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MuscleGroup.entries.associate { it.displayName to 0 })
+
+    val weeklyGoals: StateFlow<Map<String, Int>> = combine(
+        userProfile,
+        autoWeeklyGoals
+    ) { profile, autoGoals ->
+        val json = profile?.weeklyGoalsJson
+        if (json.isNullOrBlank() || json == "{}") {
+            autoGoals
+        } else {
+            parseWeeklyGoals(json, autoGoals)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MuscleGroup.entries.associate { it.displayName to 0 })
 
     fun updateWeeklyGoals(goals: Map<String, Int>) {
         viewModelScope.launch {
@@ -337,20 +366,26 @@ class WorkoutViewModel(
         }
     }
 
-    private fun parseWeeklyGoals(json: String?): Map<String, Int> {
-        val defaultGoals = MuscleGroup.entries.associate { it.displayName to 16 }.toMutableMap()
-        if (json.isNullOrBlank() || json == "{}") return defaultGoals
+    fun resetWeeklyGoalsToAuto() {
+        viewModelScope.launch {
+            repository.clearWeeklyGoalsOverride()
+        }
+    }
+
+    private fun parseWeeklyGoals(json: String?, fallbackGoals: Map<String, Int>): Map<String, Int> {
+        val result = fallbackGoals.toMutableMap()
+        if (json.isNullOrBlank() || json == "{}") return result
         try {
             val jsonObj = org.json.JSONObject(json)
             val keys = jsonObj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                defaultGoals[key] = jsonObj.optInt(key, 16)
+                result[key] = jsonObj.optInt(key, fallbackGoals[key] ?: 0)
             }
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        return defaultGoals
+        return result
     }
 
     fun saveInitialProfile(
@@ -1067,7 +1102,48 @@ class WorkoutViewModel(
         }
     }
 
-    // --- Routines CRUD ---
+    // --- Routine Folders (Rotinas) & Routines CRUD ---
+    fun createRoutineFolder(
+        name: String,
+        description: String,
+        isActive: Boolean = true,
+        initialRoutineIds: List<Long> = emptyList(),
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.createRoutineFolder(name, description, isActive, initialRoutineIds)
+            onDone()
+        }
+    }
+
+    fun updateRoutineFolder(
+        folder: com.example.data.entity.RoutineFolderEntity,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.updateRoutineFolder(folder)
+            onDone()
+        }
+    }
+
+    fun toggleFolderActive(folder: com.example.data.entity.RoutineFolderEntity) {
+        viewModelScope.launch {
+            repository.updateRoutineFolder(folder.copy(isActive = !folder.isActive))
+        }
+    }
+
+    fun deleteRoutineFolder(folderId: Long) {
+        viewModelScope.launch {
+            repository.deleteRoutineFolder(folderId)
+        }
+    }
+
+    fun moveRoutineToFolder(routineId: Long, folderId: Long?) {
+        viewModelScope.launch {
+            repository.moveRoutineToFolder(routineId, folderId)
+        }
+    }
+
     fun createOrEditRoutine(
         routineId: Long?,
         name: String,
@@ -1075,16 +1151,18 @@ class WorkoutViewModel(
         restSets: Int,
         restExercises: Int,
         exercises: List<RoutineExerciseEntity>,
+        folderId: Long? = null,
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
             repository.saveRoutine(
-                routineId,
-                name,
-                description,
-                restSets,
-                restExercises,
-                exercises
+                routineId = routineId,
+                name = name,
+                description = description,
+                restTimeSeconds = restSets,
+                restBetweenExercisesSeconds = restExercises,
+                exercises = exercises,
+                folderId = folderId
             )
             onDone()
         }
@@ -1158,7 +1236,7 @@ class WorkoutViewModel(
     }
 
     suspend fun getRoutineExercisesSync(routineId: Long): List<RoutineExerciseEntity> {
-        return repository.getRoutineExercises(routineId).stateIn(viewModelScope).value
+        return repository.getRoutineExercises(routineId).first()
     }
 
     suspend fun getSetsForSession(sessionId: Long): List<WorkoutSetEntity> {
@@ -1200,6 +1278,100 @@ class WorkoutViewModel(
             } catch (e: Exception) {
                 e.printStackTrace()
                 onComplete(false)
+            }
+        }
+    }
+
+    // --- Exportar / Importar Rotina Compartilhável ---
+    fun exportSharedRoutine(folderId: Long?, onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val json = repository.exportSharedRoutineJson(folderId)
+            onReady(json)
+        }
+    }
+
+    fun parseSharedRoutine(jsonString: String): com.example.util.SharedRoutineInfo? {
+        return try {
+            com.example.util.DatabaseBackupManager.parseSharedRoutineJson(jsonString)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    fun importSharedRoutine(
+        sharedInfo: com.example.util.SharedRoutineInfo,
+        onComplete: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                repository.importSharedRoutine(sharedInfo)
+                onComplete(true)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                onComplete(false)
+            }
+        }
+    }
+
+    companion object {
+        /**
+         * Calcula automaticamente as metas semanais de séries por grupo muscular
+         * com base no volume de séries válidas presente nas rotinas ativas/criadas
+         * (1.0 para músculo principal, 0.5 para cada sinergista distinto; exclui aquecimento).
+         */
+        fun calculateAutoWeeklyGoals(
+            folders: List<com.example.data.entity.RoutineFolderEntity>,
+            routines: List<RoutineEntity>,
+            routineExercises: List<RoutineExerciseEntity>,
+            exercises: List<ExerciseEntity>
+        ): Map<String, Int> {
+            val exerciseMap = exercises.associateBy { it.id }
+            val hasOrganizedRoutines = folders.isNotEmpty() && routines.any { it.folderId != null }
+
+            val activeRoutineIds: Set<Long> = if (hasOrganizedRoutines) {
+                val activeFolderIds = folders.filter { it.isActive }.map { it.id }.toSet()
+                routines.filter { it.folderId != null && it.folderId in activeFolderIds }
+                    .map { it.id }
+                    .toSet()
+            } else {
+                routines.map { it.id }.toSet()
+            }
+
+            val floatTotals = mutableMapOf<String, Float>()
+            MuscleGroup.entries.forEach { group ->
+                floatTotals[group.displayName] = 0f
+            }
+
+            routineExercises
+                .filter { it.routineId in activeRoutineIds }
+                .forEach { re ->
+                    val workingSets = re.targetSets.coerceAtLeast(0).toFloat()
+                    if (workingSets > 0f) {
+                        val ex = exerciseMap[re.exerciseId]
+                        val primaryGroup = MuscleGroup.fromString(ex?.muscleGroup ?: re.muscleGroup)
+                        floatTotals[primaryGroup.displayName] =
+                            (floatTotals[primaryGroup.displayName] ?: 0f) + workingSets
+
+                        val synRaw = re.synergistMuscleGroups.ifBlank { ex?.synergistMuscleGroups ?: "" }
+                        if (synRaw.isNotBlank()) {
+                            synRaw.split(",")
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .map { MuscleGroup.fromString(it) }
+                                .distinct()
+                                .filter { it != primaryGroup }
+                                .forEach { synGroup ->
+                                    floatTotals[synGroup.displayName] =
+                                        (floatTotals[synGroup.displayName] ?: 0f) + (workingSets * 0.5f)
+                                }
+                        }
+                    }
+                }
+
+            return MuscleGroup.entries.associate { group ->
+                val total = floatTotals[group.displayName] ?: 0f
+                group.displayName to kotlin.math.round(total).toInt()
             }
         }
     }

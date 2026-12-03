@@ -10,6 +10,7 @@ import androidx.room.Update
 import com.example.data.entity.ExerciseEntity
 import com.example.data.entity.RoutineEntity
 import com.example.data.entity.RoutineExerciseEntity
+import com.example.data.entity.RoutineFolderEntity
 import com.example.data.entity.WorkoutSessionEntity
 import com.example.data.entity.WorkoutSetEntity
 import kotlinx.coroutines.flow.Flow
@@ -39,9 +40,52 @@ interface WorkoutDao {
     @Delete
     suspend fun deleteExercise(exercise: ExerciseEntity)
 
+    // --- Routine Folders (Rotinas) ---
+    @Query("SELECT * FROM routine_folders ORDER BY isActive DESC, createdAt DESC")
+    fun getAllRoutineFolders(): Flow<List<RoutineFolderEntity>>
+
+    @Query("SELECT * FROM routine_folders")
+    suspend fun getAllRoutineFoldersSync(): List<RoutineFolderEntity>
+
+    @Query("SELECT * FROM routine_folders WHERE id = :id")
+    suspend fun getRoutineFolderById(id: Long): RoutineFolderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRoutineFolder(folder: RoutineFolderEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRoutineFolders(folders: List<RoutineFolderEntity>)
+
+    @Update
+    suspend fun updateRoutineFolder(folder: RoutineFolderEntity)
+
+    @Query("DELETE FROM routine_folders WHERE id = :folderId")
+    suspend fun deleteRoutineFolderById(folderId: Long)
+
+    @Query("DELETE FROM routine_folders")
+    suspend fun clearRoutineFolders()
+
+    @Query("UPDATE routines SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun clearFolderFromRoutines(folderId: Long)
+
+    @Query("UPDATE routines SET folderId = :folderId WHERE id = :routineId")
+    suspend fun moveRoutineToFolder(routineId: Long, folderId: Long?)
+
+    @Transaction
+    suspend fun deleteFolderSafely(folderId: Long) {
+        clearFolderFromRoutines(folderId)
+        deleteRoutineFolderById(folderId)
+    }
+
     // --- Routines ---
     @Query("SELECT * FROM routines ORDER BY createdAt DESC")
     fun getAllRoutines(): Flow<List<RoutineEntity>>
+
+    @Query("SELECT * FROM routines WHERE folderId = :folderId ORDER BY createdAt DESC")
+    suspend fun getRoutinesInFolderSync(folderId: Long): List<RoutineEntity>
+
+    @Query("SELECT * FROM routines WHERE folderId IS NULL ORDER BY createdAt DESC")
+    suspend fun getUngroupedRoutinesSync(): List<RoutineEntity>
 
     @Query("SELECT * FROM routines WHERE id = :id")
     suspend fun getRoutineById(id: Long): RoutineEntity?
@@ -57,6 +101,9 @@ interface WorkoutDao {
 
     @Query("DELETE FROM routine_exercises WHERE routineId = :routineId")
     suspend fun deleteRoutineExercises(routineId: Long)
+
+    @Query("SELECT * FROM routine_exercises ORDER BY orderIndex ASC")
+    fun getAllRoutineExercises(): Flow<List<RoutineExerciseEntity>>
 
     @Query("SELECT * FROM routine_exercises WHERE routineId = :routineId ORDER BY orderIndex ASC")
     fun getRoutineExercises(routineId: Long): Flow<List<RoutineExerciseEntity>>
@@ -203,6 +250,7 @@ interface WorkoutDao {
     @Transaction
     suspend fun restoreBackupData(
         exercises: List<ExerciseEntity>,
+        routineFolders: List<RoutineFolderEntity>,
         routines: List<RoutineEntity>,
         routineExercises: List<RoutineExerciseEntity>,
         sessions: List<WorkoutSessionEntity>,
@@ -212,11 +260,13 @@ interface WorkoutDao {
         if (replaceExisting) {
             clearRoutineExercises()
             clearRoutines()
+            clearRoutineFolders()
             clearSets()
             clearSessions()
             clearExercises()
         }
         if (exercises.isNotEmpty()) insertExercises(exercises)
+        if (routineFolders.isNotEmpty()) insertRoutineFolders(routineFolders)
         if (routines.isNotEmpty()) insertRoutines(routines)
         if (routineExercises.isNotEmpty()) insertRoutineExercises(routineExercises)
         if (sessions.isNotEmpty()) insertSessions(sessions)
