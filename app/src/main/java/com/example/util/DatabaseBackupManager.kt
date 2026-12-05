@@ -366,11 +366,26 @@ object DatabaseBackupManager {
         backupInfo: ParsedBackupInfo,
         replaceExisting: Boolean
     ) {
+        val existingFolderIds = if (replaceExisting) emptySet() else dao.getAllRoutineFoldersSync().map { it.id }.toSet()
+        val validFolderIds = existingFolderIds + backupInfo.routineFolders.map { it.id }.toSet()
+
+        val sanitizedRoutines = backupInfo.routines.map { routine ->
+            if (routine.folderId != null && routine.folderId !in validFolderIds) {
+                routine.copy(folderId = null)
+            } else {
+                routine
+            }
+        }
+
+        val existingRoutineIds = if (replaceExisting) emptySet() else dao.getAllRoutinesSync().map { it.id }.toSet()
+        val validRoutineIds = existingRoutineIds + sanitizedRoutines.map { it.id }.toSet()
+        val sanitizedRoutineExercises = backupInfo.routineExercises.filter { it.routineId in validRoutineIds }
+
         dao.restoreBackupData(
             exercises = backupInfo.exercises,
             routineFolders = backupInfo.routineFolders,
-            routines = backupInfo.routines,
-            routineExercises = backupInfo.routineExercises,
+            routines = sanitizedRoutines,
+            routineExercises = sanitizedRoutineExercises,
             sessions = backupInfo.sessions,
             sets = backupInfo.sets,
             replaceExisting = replaceExisting

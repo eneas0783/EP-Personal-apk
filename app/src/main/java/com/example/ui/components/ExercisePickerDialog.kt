@@ -257,9 +257,14 @@ fun ExercisePickerDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Nenhum exercício encontrado para \"$searchQuery\"",
+                            text = if (availableExercises.isEmpty()) {
+                                "Nenhum exercício cadastrado ainda.\nUse o botão '+ Criar Novo Exercício' acima."
+                            } else {
+                                "Nenhum exercício encontrado para \"$searchQuery\""
+                            },
                             color = TextMuted,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
                 } else {

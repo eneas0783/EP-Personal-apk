@@ -11,9 +11,6 @@ import com.example.data.entity.RoutineEntity
 import com.example.data.entity.RoutineExerciseEntity
 import com.example.data.entity.WorkoutSessionEntity
 import com.example.data.entity.WorkoutSetEntity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 @Database(
     entities = [
@@ -27,7 +24,7 @@ import kotlinx.coroutines.launch
         com.example.data.entity.ProfileEntity::class,
         com.example.data.entity.WeightHistoryEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -157,6 +154,97 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. Limpeza dos exercícios pré-cadastrados (isCustom = 0) e vínculos órfãos
+                db.execSQL("DELETE FROM exercises WHERE isCustom = 0")
+                db.execSQL("DELETE FROM routine_exercises WHERE exerciseId NOT IN (SELECT id FROM exercises)")
+                db.execSQL(
+                    """
+                    DELETE FROM routines
+                    WHERE name IN (
+                        'Treino A - Peito, Deltoides e Tríceps',
+                        'Treino B - Dorsais, Upper Back e Bíceps',
+                        'Treino C - Quadríceps, Posterior e Abdômen'
+                    )
+                    AND id NOT IN (SELECT DISTINCT routineId FROM routine_exercises)
+                    """.trimIndent()
+                )
+                db.execSQL("UPDATE routines SET folderId = NULL WHERE folderId IS NOT NULL AND folderId NOT IN (SELECT id FROM routine_folders)")
+
+                // 2. Recria tabela routines com ForeignKey CASCADE para routine_folders
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS routines_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        restTimeSeconds INTEGER NOT NULL,
+                        restBetweenExercisesSeconds INTEGER NOT NULL,
+                        folderId INTEGER,
+                        createdAt INTEGER NOT NULL,
+                        FOREIGN KEY(folderId) REFERENCES routine_folders(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO routines_new (id, name, description, restTimeSeconds, restBetweenExercisesSeconds, folderId, createdAt)
+                    SELECT id, name, description, restTimeSeconds, restBetweenExercisesSeconds, folderId, createdAt FROM routines
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE routines")
+                db.execSQL("ALTER TABLE routines_new RENAME TO routines")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_routines_folderId ON routines (folderId)")
+
+                // 3. Recria tabela routine_exercises com ForeignKey CASCADE para routines
+                db.execSQL("DELETE FROM routine_exercises WHERE routineId NOT IN (SELECT id FROM routines)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS routine_exercises_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        routineId INTEGER NOT NULL,
+                        exerciseId INTEGER NOT NULL,
+                        exerciseName TEXT NOT NULL,
+                        muscleGroup TEXT NOT NULL,
+                        exerciseType TEXT NOT NULL,
+                        orderIndex INTEGER NOT NULL,
+                        targetSets INTEGER NOT NULL,
+                        targetReps INTEGER NOT NULL,
+                        targetWeightKg REAL NOT NULL,
+                        targetTimeSeconds INTEGER NOT NULL,
+                        targetRpe REAL,
+                        restBetweenSetsSeconds INTEGER NOT NULL,
+                        restAfterExerciseSeconds INTEGER NOT NULL,
+                        synergistMuscleGroups TEXT NOT NULL,
+                        warmupSets INTEGER NOT NULL,
+                        FOREIGN KEY(routineId) REFERENCES routines(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO routine_exercises_new (
+                        id, routineId, exerciseId, exerciseName, muscleGroup, exerciseType,
+                        orderIndex, targetSets, targetReps, targetWeightKg, targetTimeSeconds,
+                        targetRpe, restBetweenSetsSeconds, restAfterExerciseSeconds,
+                        synergistMuscleGroups, warmupSets
+                    )
+                    SELECT
+                        id, routineId, exerciseId, exerciseName, muscleGroup, exerciseType,
+                        orderIndex, targetSets, targetReps, targetWeightKg, targetTimeSeconds,
+                        targetRpe, restBetweenSetsSeconds, restAfterExerciseSeconds,
+                        synergistMuscleGroups, warmupSets
+                    FROM routine_exercises
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE routine_exercises")
+                db.execSQL("ALTER TABLE routine_exercises_new RENAME TO routine_exercises")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_routine_exercises_routineId ON routine_exercises (routineId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_routine_exercises_exerciseId ON routine_exercises (exerciseId)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -172,136 +260,14 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .fallbackToDestructiveMigration()
-                    .addCallback(DatabaseCallback())
                     .build()
                 INSTANCE = instance
                 instance
             }
-        }
-
-        private class DatabaseCallback : RoomDatabase.Callback() {
-            override fun onCreate(db: SupportSQLiteDatabase) {
-                super.onCreate(db)
-                INSTANCE?.let { database ->
-                    CoroutineScope(Dispatchers.IO).launch {
-                        seedDatabase(database.workoutDao())
-                    }
-                }
-            }
-        }
-
-        private suspend fun seedDatabase(dao: WorkoutDao) {
-            val defaultExercises = listOf(
-                // PEITO
-                ExerciseEntity(name = "Supino Reto com Barra", muscleGroup = "PEITO", equipment = "Barra Olímpica e Banco", synergistMuscleGroups = "TRICEPS,DELTOIDE_ANTERIOR"),
-                ExerciseEntity(name = "Supino Inclinado com Halteres", muscleGroup = "PEITO", equipment = "Halteres e Banco Inclinado", synergistMuscleGroups = "TRICEPS,DELTOIDE_ANTERIOR"),
-                ExerciseEntity(name = "Crucifixo Reto com Halteres", muscleGroup = "PEITO", equipment = "Halteres", synergistMuscleGroups = "DELTOIDE_ANTERIOR"),
-                ExerciseEntity(name = "Crossover na Polia Média", muscleGroup = "PEITO", equipment = "Polia Dupla", synergistMuscleGroups = "DELTOIDE_ANTERIOR"),
-                ExerciseEntity(name = "Peck Deck (Voador)", muscleGroup = "PEITO", equipment = "Máquina", synergistMuscleGroups = "DELTOIDE_ANTERIOR"),
-
-                // COSTAS DORSAIS & UPPER BACK
-                ExerciseEntity(name = "Puxada Alta Frontal", muscleGroup = "COSTAS_DORSAIS", equipment = "Polia Alta", synergistMuscleGroups = "BICEPS,ANTEBRACO"),
-                ExerciseEntity(name = "Pulldown na Polia", muscleGroup = "COSTAS_DORSAIS", equipment = "Polia Alta", synergistMuscleGroups = "TRICEPS"),
-                ExerciseEntity(name = "Remada Baixa no Triângulo", muscleGroup = "COSTAS_DORSAIS", equipment = "Polia Baixa", synergistMuscleGroups = "BICEPS,TRAPEZIO"),
-                ExerciseEntity(name = "Remada Curvada com Barra", muscleGroup = "COSTAS_UPPER_BACK", equipment = "Barra", synergistMuscleGroups = "BICEPS,TRAPEZIO,DELTOIDE_POSTERIOR"),
-                ExerciseEntity(name = "Levantamento Terra", muscleGroup = "COSTAS_UPPER_BACK", equipment = "Barra Olímpica", synergistMuscleGroups = "PERNAS_POSTERIOR,GLUTEOS,TRAPEZIO"),
-
-                // PERNAS QUADRICEPS & POSTERIOR
-                ExerciseEntity(name = "Agachamento Livre", muscleGroup = "PERNAS_QUADRICEPS", equipment = "Barra e Gaiola", synergistMuscleGroups = "GLUTEOS,PERNAS_POSTERIOR"),
-                ExerciseEntity(name = "Leg Press 45º", muscleGroup = "PERNAS_QUADRICEPS", equipment = "Aparelho Leg Press", synergistMuscleGroups = "GLUTEOS"),
-                ExerciseEntity(name = "Cadeira Extensora", muscleGroup = "PERNAS_QUADRICEPS", equipment = "Máquina Extensora", synergistMuscleGroups = ""),
-                ExerciseEntity(name = "Mesa Flexora", muscleGroup = "PERNAS_POSTERIOR", equipment = "Máquina Flexora", synergistMuscleGroups = "PANTURRILHA"),
-                ExerciseEntity(name = "Elevação Pélvica", muscleGroup = "GLUTEOS", equipment = "Barra / Halter", synergistMuscleGroups = "PERNAS_POSTERIOR"),
-                ExerciseEntity(name = "Panturrilha em Pé", muscleGroup = "PANTURRILHA", equipment = "Máquina / Smith", synergistMuscleGroups = ""),
-
-                // DELTOIDES (ANTERIOR, LATERAL, POSTERIOR)
-                ExerciseEntity(name = "Desenvolvimento com Halteres", muscleGroup = "DELTOIDE_ANTERIOR", equipment = "Halteres e Banco", synergistMuscleGroups = "TRICEPS,DELTOIDE_LATERAL"),
-                ExerciseEntity(name = "Elevação Lateral com Halteres", muscleGroup = "DELTOIDE_LATERAL", equipment = "Halteres", synergistMuscleGroups = "TRAPEZIO"),
-                ExerciseEntity(name = "Elevação Frontal", muscleGroup = "DELTOIDE_ANTERIOR", equipment = "Halteres ou Polia", synergistMuscleGroups = "PEITO"),
-                ExerciseEntity(name = "Crucifixo Invertido na Máquina", muscleGroup = "DELTOIDE_POSTERIOR", equipment = "Máquina", synergistMuscleGroups = "TRAPEZIO"),
-                ExerciseEntity(name = "Encolhimento com Halteres", muscleGroup = "TRAPEZIO", equipment = "Halteres", synergistMuscleGroups = "ANTEBRACO"),
-
-                // BÍCEPS & ANTEBRAÇO
-                ExerciseEntity(name = "Rosca Direta com Barra W", muscleGroup = "BICEPS", equipment = "Barra W", synergistMuscleGroups = "ANTEBRACO"),
-                ExerciseEntity(name = "Rosca Alternada com Halteres", muscleGroup = "BICEPS", equipment = "Halteres", synergistMuscleGroups = "ANTEBRACO"),
-                ExerciseEntity(name = "Rosca Martelo", muscleGroup = "BICEPS", equipment = "Halteres", synergistMuscleGroups = "ANTEBRACO"),
-                ExerciseEntity(name = "Rosca Scott", muscleGroup = "BICEPS", equipment = "Banco Scott e Barra W", synergistMuscleGroups = "ANTEBRACO"),
-
-                // TRÍCEPS
-                ExerciseEntity(name = "Tríceps Corda na Polia", muscleGroup = "TRICEPS", equipment = "Polia Alta com Corda", synergistMuscleGroups = ""),
-                ExerciseEntity(name = "Tríceps Testa com Barra W", muscleGroup = "TRICEPS", equipment = "Barra W e Banco", synergistMuscleGroups = ""),
-                ExerciseEntity(name = "Tríceps Francês com Halter", muscleGroup = "TRICEPS", equipment = "Halter", synergistMuscleGroups = ""),
-                ExerciseEntity(name = "Mergulho em Paralelas", muscleGroup = "TRICEPS", equipment = "Barras Paralelas", exerciseType = "BODYWEIGHT", synergistMuscleGroups = "PEITO,DELTOIDE_ANTERIOR"),
-
-                // ABDÔMEN
-                ExerciseEntity(name = "Abdominal Supra no Solo", muscleGroup = "ABDOMEN", equipment = "Colchonete", exerciseType = "BODYWEIGHT"),
-                ExerciseEntity(name = "Elevação de Pernas na Barra", muscleGroup = "ABDOMEN", equipment = "Barra Fixa", exerciseType = "BODYWEIGHT"),
-                ExerciseEntity(name = "Prancha Isométrica", muscleGroup = "ABDOMEN", equipment = "Colchonete", exerciseType = "TIME_BASED"),
-                ExerciseEntity(name = "Abdominal Infra no Banco", muscleGroup = "ABDOMEN", equipment = "Banco Declinado")
-            )
-            dao.insertExercises(defaultExercises)
-
-            // Seed default routines
-            val routineAId = dao.insertRoutine(
-                RoutineEntity(
-                    name = "Treino A - Peito, Deltoides e Tríceps",
-                    description = "Foco em empurrar (Push) com ênfase em hipertrofia.",
-                    restTimeSeconds = 60,
-                    restBetweenExercisesSeconds = 120
-                )
-            )
-            val routineBId = dao.insertRoutine(
-                RoutineEntity(
-                    name = "Treino B - Dorsais, Upper Back e Bíceps",
-                    description = "Foco em puxar (Pull) e costas espessas.",
-                    restTimeSeconds = 60,
-                    restBetweenExercisesSeconds = 120
-                )
-            )
-            val routineCId = dao.insertRoutine(
-                RoutineEntity(
-                    name = "Treino C - Quadríceps, Posterior e Abdômen",
-                    description = "Foco em membros inferiores e core.",
-                    restTimeSeconds = 90,
-                    restBetweenExercisesSeconds = 120
-                )
-            )
-
-            // Attach exercises to Routine A
-            dao.insertRoutineExercises(
-                listOf(
-                    RoutineExerciseEntity(routineId = routineAId, exerciseId = 1, exerciseName = "Supino Reto com Barra", muscleGroup = "PEITO", orderIndex = 0, targetSets = 4, targetReps = 10, targetWeightKg = 60f, synergistMuscleGroups = "TRICEPS,DELTOIDE_ANTERIOR"),
-                    RoutineExerciseEntity(routineId = routineAId, exerciseId = 2, exerciseName = "Supino Inclinado com Halteres", muscleGroup = "PEITO", orderIndex = 1, targetSets = 4, targetReps = 12, targetWeightKg = 24f, synergistMuscleGroups = "TRICEPS,DELTOIDE_ANTERIOR"),
-                    RoutineExerciseEntity(routineId = routineAId, exerciseId = 17, exerciseName = "Desenvolvimento com Halteres", muscleGroup = "DELTOIDE_ANTERIOR", orderIndex = 2, targetSets = 4, targetReps = 10, targetWeightKg = 18f, synergistMuscleGroups = "TRICEPS,DELTOIDE_LATERAL"),
-                    RoutineExerciseEntity(routineId = routineAId, exerciseId = 18, exerciseName = "Elevação Lateral com Halteres", muscleGroup = "DELTOIDE_LATERAL", orderIndex = 3, targetSets = 4, targetReps = 15, targetWeightKg = 10f, synergistMuscleGroups = "TRAPEZIO"),
-                    RoutineExerciseEntity(routineId = routineAId, exerciseId = 26, exerciseName = "Tríceps Corda na Polia", muscleGroup = "TRICEPS", orderIndex = 4, targetSets = 4, targetReps = 12, targetWeightKg = 35f)
-                )
-            )
-
-            // Attach exercises to Routine B
-            dao.insertRoutineExercises(
-                listOf(
-                    RoutineExerciseEntity(routineId = routineBId, exerciseId = 6, exerciseName = "Puxada Alta Frontal", muscleGroup = "COSTAS_DORSAIS", orderIndex = 0, targetSets = 4, targetReps = 10, targetWeightKg = 55f, synergistMuscleGroups = "BICEPS,ANTEBRACO"),
-                    RoutineExerciseEntity(routineId = routineBId, exerciseId = 9, exerciseName = "Remada Curvada com Barra", muscleGroup = "COSTAS_UPPER_BACK", orderIndex = 1, targetSets = 4, targetReps = 10, targetWeightKg = 50f, synergistMuscleGroups = "BICEPS,TRAPEZIO,DELTOIDE_POSTERIOR"),
-                    RoutineExerciseEntity(routineId = routineBId, exerciseId = 8, exerciseName = "Remada Baixa no Triângulo", muscleGroup = "COSTAS_DORSAIS", orderIndex = 2, targetSets = 3, targetReps = 12, targetWeightKg = 45f, synergistMuscleGroups = "BICEPS,TRAPEZIO"),
-                    RoutineExerciseEntity(routineId = routineBId, exerciseId = 22, exerciseName = "Rosca Direta com Barra W", muscleGroup = "BICEPS", orderIndex = 3, targetSets = 4, targetReps = 10, targetWeightKg = 26f, synergistMuscleGroups = "ANTEBRACO"),
-                    RoutineExerciseEntity(routineId = routineBId, exerciseId = 24, exerciseName = "Rosca Martelo", muscleGroup = "BICEPS", orderIndex = 4, targetSets = 3, targetReps = 12, targetWeightKg = 14f, synergistMuscleGroups = "ANTEBRACO")
-                )
-            )
-
-            // Attach exercises to Routine C
-            dao.insertRoutineExercises(
-                listOf(
-                    RoutineExerciseEntity(routineId = routineCId, exerciseId = 11, exerciseName = "Agachamento Livre", muscleGroup = "PERNAS_QUADRICEPS", orderIndex = 0, targetSets = 4, targetReps = 10, targetWeightKg = 70f, synergistMuscleGroups = "GLUTEOS,PERNAS_POSTERIOR"),
-                    RoutineExerciseEntity(routineId = routineCId, exerciseId = 12, exerciseName = "Leg Press 45º", muscleGroup = "PERNAS_QUADRICEPS", orderIndex = 1, targetSets = 4, targetReps = 12, targetWeightKg = 180f, synergistMuscleGroups = "GLUTEOS"),
-                    RoutineExerciseEntity(routineId = routineCId, exerciseId = 13, exerciseName = "Cadeira Extensora", muscleGroup = "PERNAS_QUADRICEPS", orderIndex = 2, targetSets = 4, targetReps = 15, targetWeightKg = 40f),
-                    RoutineExerciseEntity(routineId = routineCId, exerciseId = 14, exerciseName = "Mesa Flexora", muscleGroup = "PERNAS_POSTERIOR", orderIndex = 3, targetSets = 4, targetReps = 12, targetWeightKg = 35f, synergistMuscleGroups = "PANTURRILHA"),
-                    RoutineExerciseEntity(routineId = routineCId, exerciseId = 30, exerciseName = "Abdominal Supra no Solo", muscleGroup = "ABDOMEN", orderIndex = 4, targetSets = 4, targetReps = 20, targetWeightKg = 0f)
-                )
-            )
         }
     }
 }

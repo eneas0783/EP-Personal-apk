@@ -33,7 +33,18 @@ data class RoutineFolderEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "routines")
+@Entity(
+    tableName = "routines",
+    foreignKeys = [
+        ForeignKey(
+            entity = RoutineFolderEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["folderId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["folderId"])]
+)
 data class RoutineEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -47,6 +58,14 @@ data class RoutineEntity(
 
 @Entity(
     tableName = "routine_exercises",
+    foreignKeys = [
+        ForeignKey(
+            entity = RoutineEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["routineId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["routineId"]), Index(value = ["exerciseId"])]
 )
 data class RoutineExerciseEntity(

@@ -93,7 +93,7 @@ class WorkoutRepository(private val dao: WorkoutDao) {
     }
 
     suspend fun deleteRoutineFolder(folderId: Long) {
-        dao.deleteFolderSafely(folderId)
+        dao.deleteFolderWithRoutines(folderId)
         clearWeeklyGoalsOverride()
     }
 

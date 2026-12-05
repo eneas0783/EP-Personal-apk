@@ -65,15 +65,19 @@ interface WorkoutDao {
     @Query("DELETE FROM routine_folders")
     suspend fun clearRoutineFolders()
 
-    @Query("UPDATE routines SET folderId = NULL WHERE folderId = :folderId")
-    suspend fun clearFolderFromRoutines(folderId: Long)
+    @Query("DELETE FROM routine_exercises WHERE routineId IN (SELECT id FROM routines WHERE folderId = :folderId)")
+    suspend fun deleteRoutineExercisesInFolder(folderId: Long)
+
+    @Query("DELETE FROM routines WHERE folderId = :folderId")
+    suspend fun deleteRoutinesInFolder(folderId: Long)
 
     @Query("UPDATE routines SET folderId = :folderId WHERE id = :routineId")
     suspend fun moveRoutineToFolder(routineId: Long, folderId: Long?)
 
     @Transaction
-    suspend fun deleteFolderSafely(folderId: Long) {
-        clearFolderFromRoutines(folderId)
+    suspend fun deleteFolderWithRoutines(folderId: Long) {
+        deleteRoutineExercisesInFolder(folderId)
+        deleteRoutinesInFolder(folderId)
         deleteRoutineFolderById(folderId)
     }
 

@@ -241,4 +241,149 @@ class ExampleRobolectricTest {
             db.close()
         }
     }
+
+    @Test
+    fun `deleting routine folder cascades to routines and routine exercises`() = kotlinx.coroutines.test.runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.database.AppDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        try {
+            val dao = db.workoutDao()
+            val folderId = dao.insertRoutineFolder(
+                com.example.data.entity.RoutineFolderEntity(name = "Rotina ABC", isActive = true)
+            )
+            val routineInFolderId = dao.insertRoutine(
+                com.example.data.entity.RoutineEntity(name = "Treino A", folderId = folderId)
+            )
+            val ungroupedRoutineId = dao.insertRoutine(
+                com.example.data.entity.RoutineEntity(name = "Treino Avulso", folderId = null)
+            )
+
+            dao.insertRoutineExercises(
+                listOf(
+                    com.example.data.entity.RoutineExerciseEntity(
+                        routineId = routineInFolderId,
+                        exerciseId = 1L,
+                        exerciseName = "Supino",
+                        muscleGroup = "PEITO",
+                        targetSets = 4
+                    ),
+                    com.example.data.entity.RoutineExerciseEntity(
+                        routineId = ungroupedRoutineId,
+                        exerciseId = 2L,
+                        exerciseName = "Agachamento",
+                        muscleGroup = "PERNAS_QUADRICEPS",
+                        targetSets = 3
+                    )
+                )
+            )
+
+            dao.deleteFolderWithRoutines(folderId)
+
+            assertTrue(dao.getAllRoutineFoldersSync().isEmpty())
+            val remainingRoutines = dao.getAllRoutinesSync()
+            assertEquals(1, remainingRoutines.size)
+            assertEquals(ungroupedRoutineId, remainingRoutines.first().id)
+
+            val remainingRoutineExercises = dao.getAllRoutineExercisesSync()
+            assertEquals(1, remainingRoutineExercises.size)
+            assertEquals(ungroupedRoutineId, remainingRoutineExercises.first().routineId)
+
+            val recalculatedGoals = com.example.viewmodel.WorkoutViewModel.calculateAutoWeeklyGoals(
+                folders = emptyList(),
+                routines = listOf(remainingRoutines.first().let { it }),
+                routineExercises = remainingRoutineExercises,
+                exercises = emptyList()
+            )
+            assertEquals(0, recalculatedGoals[MuscleGroup.PEITO.displayName])
+            assertEquals(3, recalculatedGoals[MuscleGroup.PERNAS_QUADRICEPS.displayName])
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `fresh database starts completely empty without pre-created exercises or routines`() = kotlinx.coroutines.test.runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "test_empty_db_${System.nanoTime()}"
+        val db = androidx.room.Room.databaseBuilder(
+            context,
+            com.example.data.database.AppDatabase::class.java,
+            dbName
+        ).allowMainThreadQueries().build()
+
+        try {
+            val dao = db.workoutDao()
+            assertTrue(dao.getAllExercisesSync().isEmpty())
+            assertTrue(dao.getAllRoutineFoldersSync().isEmpty())
+            assertTrue(dao.getAllRoutinesSync().isEmpty())
+            assertTrue(dao.getAllRoutineExercisesSync().isEmpty())
+        } finally {
+            db.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `migration 10 to 11 clears pre-created exercises and validates cascade schema`() = kotlinx.coroutines.test.runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "test_migration_10_11_${System.nanoTime()}"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+
+        // Cria banco v10 manualmente com exercícios pré-criados (isCustom=0) e 1 customizado (isCustom=1)
+        val rawDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        rawDb.execSQL("PRAGMA user_version = 10")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS exercises (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, muscleGroup TEXT NOT NULL, equipment TEXT NOT NULL, exerciseType TEXT NOT NULL, notes TEXT NOT NULL, isCustom INTEGER NOT NULL, synergistMuscleGroups TEXT NOT NULL, defaultWarmupSets INTEGER NOT NULL)")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS routine_folders (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, isActive INTEGER NOT NULL, createdAt INTEGER NOT NULL)")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS routines (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, restTimeSeconds INTEGER NOT NULL, restBetweenExercisesSeconds INTEGER NOT NULL, createdAt INTEGER NOT NULL, folderId INTEGER DEFAULT NULL)")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS routine_exercises (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, routineId INTEGER NOT NULL, exerciseId INTEGER NOT NULL, exerciseName TEXT NOT NULL, muscleGroup TEXT NOT NULL, exerciseType TEXT NOT NULL, orderIndex INTEGER NOT NULL, targetSets INTEGER NOT NULL, targetReps INTEGER NOT NULL, targetWeightKg REAL NOT NULL, targetTimeSeconds INTEGER NOT NULL, targetRpe REAL, restBetweenSetsSeconds INTEGER NOT NULL, restAfterExerciseSeconds INTEGER NOT NULL, synergistMuscleGroups TEXT NOT NULL, warmupSets INTEGER NOT NULL)")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS workout_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, routineId INTEGER, routineName TEXT NOT NULL, startTimeMillis INTEGER NOT NULL, endTimeMillis INTEGER NOT NULL, durationSeconds INTEGER NOT NULL, totalVolumeKg REAL NOT NULL, totalCompletedSets INTEGER NOT NULL, totalExercises INTEGER NOT NULL, notes TEXT NOT NULL)")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS workout_sets (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, sessionId INTEGER NOT NULL, exerciseId INTEGER NOT NULL, exerciseName TEXT NOT NULL, muscleGroup TEXT NOT NULL, setNumber INTEGER NOT NULL, setType TEXT NOT NULL, exerciseType TEXT NOT NULL, weightKg REAL NOT NULL, reps INTEGER NOT NULL, timeSeconds INTEGER NOT NULL, rpe REAL, isCompleted INTEGER NOT NULL, notes TEXT NOT NULL, timestamp INTEGER NOT NULL)")
+        rawDb.execSQL("CREATE INDEX IF NOT EXISTS index_workout_sets_sessionId ON workout_sets (sessionId)")
+        rawDb.execSQL("CREATE INDEX IF NOT EXISTS index_workout_sets_exerciseId ON workout_sets (exerciseId)")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS active_workout_state (id INTEGER PRIMARY KEY NOT NULL, workoutJson TEXT NOT NULL, updatedAtMillis INTEGER NOT NULL)")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS user_profile (id INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, photoUri TEXT, birthDateMillis INTEGER NOT NULL, currentWeightKg REAL NOT NULL, initialWeightKg REAL NOT NULL, weeklyGoalsJson TEXT NOT NULL, updatedAtMillis INTEGER NOT NULL)")
+        rawDb.execSQL("CREATE TABLE IF NOT EXISTS weight_history (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, weightKg REAL NOT NULL, dateMillis INTEGER NOT NULL, notes TEXT NOT NULL)")
+
+        rawDb.execSQL("INSERT INTO exercises (id, name, muscleGroup, equipment, exerciseType, notes, isCustom, synergistMuscleGroups, defaultWarmupSets) VALUES (1, 'Supino Reto com Barra', 'PEITO', 'Barra', 'WEIGHT_REPS', '', 0, '', 0)")
+        rawDb.execSQL("INSERT INTO exercises (id, name, muscleGroup, equipment, exerciseType, notes, isCustom, synergistMuscleGroups, defaultWarmupSets) VALUES (2, 'Meu Exercício Custom', 'PEITO', 'Halter', 'WEIGHT_REPS', '', 1, '', 0)")
+        rawDb.execSQL("INSERT INTO routine_folders (id, name, description, isActive, createdAt) VALUES (1, 'Minha Rotina', '', 1, 1000)")
+        rawDb.execSQL("INSERT INTO routines (id, name, description, restTimeSeconds, restBetweenExercisesSeconds, createdAt, folderId) VALUES (1, 'Treino A - Peito, Deltoides e Tríceps', '', 60, 120, 1000, NULL)")
+        rawDb.execSQL("INSERT INTO routines (id, name, description, restTimeSeconds, restBetweenExercisesSeconds, createdAt, folderId) VALUES (2, 'Minha Ficha Custom', '', 60, 120, 1000, 1)")
+        rawDb.execSQL("INSERT INTO routine_exercises (id, routineId, exerciseId, exerciseName, muscleGroup, exerciseType, orderIndex, targetSets, targetReps, targetWeightKg, targetTimeSeconds, targetRpe, restBetweenSetsSeconds, restAfterExerciseSeconds, synergistMuscleGroups, warmupSets) VALUES (1, 1, 1, 'Supino Reto com Barra', 'PEITO', 'WEIGHT_REPS', 0, 4, 10, 60.0, 0, NULL, 60, 120, '', 0)")
+        rawDb.execSQL("INSERT INTO routine_exercises (id, routineId, exerciseId, exerciseName, muscleGroup, exerciseType, orderIndex, targetSets, targetReps, targetWeightKg, targetTimeSeconds, targetRpe, restBetweenSetsSeconds, restAfterExerciseSeconds, synergistMuscleGroups, warmupSets) VALUES (2, 2, 2, 'Meu Exercício Custom', 'PEITO', 'WEIGHT_REPS', 0, 4, 10, 20.0, 0, NULL, 60, 120, '', 0)")
+        rawDb.close()
+
+        val roomDb = androidx.room.Room.databaseBuilder(
+            context,
+            com.example.data.database.AppDatabase::class.java,
+            dbName
+        )
+            .addMigrations(com.example.data.database.AppDatabase.MIGRATION_10_11)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val dao = roomDb.workoutDao()
+            val exercisesAfter = dao.getAllExercisesSync()
+            assertEquals(1, exercisesAfter.size)
+            assertEquals("Meu Exercício Custom", exercisesAfter.first().name)
+            assertEquals(1, dao.getAllRoutinesSync().size)
+            assertEquals("Minha Ficha Custom", dao.getAllRoutinesSync().first().name)
+            assertEquals(1, dao.getAllRoutineExercisesSync().size)
+
+            // Verifica exclusão em cascata via Room/SQLite ForeignKey CASCADE
+            dao.deleteRoutineFolderById(1L)
+            assertTrue(dao.getAllRoutineFoldersSync().isEmpty())
+            assertTrue(dao.getAllRoutinesSync().isEmpty())
+            assertTrue(dao.getAllRoutineExercisesSync().isEmpty())
+        } finally {
+            roomDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
 }

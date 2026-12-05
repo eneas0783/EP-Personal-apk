@@ -427,26 +427,42 @@ fun RoutinesScreen(
         )
     }
 
-    // Delete folder confirmation dialog
+    // Delete folder confirmation dialog (Exclusão em Cascata)
     if (folderToDelete != null) {
+        val targetFolder = folderToDelete!!
+        val routinesCountInFolder = routines.count { it.folderId == targetFolder.id }
         AlertDialog(
             onDismissRequest = { folderToDelete = null },
-            title = { Text("Excluir Rotina", color = TextPrimary) },
+            title = {
+                Text(
+                    text = "Excluir Rotina",
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Text(
-                    "Deseja excluir a pasta '${folderToDelete?.name}'? As fichas dentro dela não serão apagadas e ficarão em Fichas Avulsas.",
-                    color = TextSecondary
+                    text = if (routinesCountInFolder > 0) {
+                        "Atenção: ao excluir a rotina '${targetFolder.name}', todas as $routinesCountInFolder ficha(s) de treino contidas dentro dela também serão excluídas permanentemente e as metas semanais serão recalculadas."
+                    } else {
+                        "Tem certeza que deseja excluir a rotina '${targetFolder.name}'? Todas as fichas de treino contidas dentro desta pasta também serão excluídas permanentemente."
+                    },
+                    color = TextPrimary
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        folderToDelete?.let { viewModel.deleteRoutineFolder(it.id) }
+                        viewModel.deleteRoutineFolder(targetFolder.id)
                         folderToDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = DarkBg
+                    ),
+                    modifier = Modifier.testTag("btn_confirm_delete_folder")
                 ) {
-                    Text("Excluir Pasta")
+                    Text("Excluir Tudo", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

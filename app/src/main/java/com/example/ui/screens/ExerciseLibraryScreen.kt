@@ -251,13 +251,18 @@ fun ExerciseLibraryScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 40.dp),
+                                .padding(vertical = 40.dp, horizontal = 16.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Nenhum exercício encontrado para este filtro.",
+                                text = if (exercises.isEmpty()) {
+                                    "Sua biblioteca de exercícios está vazia.\nToque no botão + para cadastrar seu primeiro exercício!"
+                                } else {
+                                    "Nenhum exercício encontrado para este filtro."
+                                },
                                 color = TextMuted,
-                                fontSize = 14.sp
+                                fontSize = 14.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                         }
                     }
